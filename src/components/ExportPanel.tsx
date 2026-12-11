@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Player } from '../usePlayer';
+import type { Entitlements, ExportQuality } from '../saas/plans';
+import { exportSupport, frameSize } from '../export/format';
+import { IconClose } from './Icons';
+
+interface Props {
+  p: Player;
+  layout: 1 | 2;
+  palette: string[];
+  ent: Entitlements;
+  onClose: () => void;
+}
+
+const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '').trim() || 'sound-smooth';
+
+export function ExportPanel({ p, layout, palette, ent, onClose }: Props) {
+  const t = p.current;
+  const total = Math.floor(p.duration || t?.duration || 0);
+  const support = exportSupport();
+
+  const [quality, setQuality] = useState<ExportQuality>(ent.exportQualities[0] ?? 720);
+  const [start, setStart] = useState(0);
+  const [end, setEnd] = useState(total);
+  const [controls, setControls] = useState(true);
+  const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const [progress, setProgress] = useState(0);
+  const [stage, setStage] = useState('');
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ url: string; name: string } | null>(null);
+  const abort = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setStart(0);
+    setEnd(total);
+  }, [t?.id, total]);
+
+  useEffect(() => () => {
+    abort.current?.abort();
+    if (result) URL.revokeObjectURL(result.url);
+  }, [result]);
+
+  if (!t) return null;
+
+  const len = Math.max(0, end - start);
+  const invalid = len < 1 || start < 0 || end > total;
+
+  const run = async () => {
+    p.pause();
+    setStatus('running');
+    setError('');
+    setProgress(0);
+    if (result) URL.revokeObjectURL(result.url);
+    setResult(null);
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    try {
+      const { exportMp4 } = await import('../export/exportVideo');
+      const blob = await exportMp4({
+        track: t,
+        layout,
+        palette,
+        quality,
+        start,
+        end,
+        showControls: controls,
+        volume: p.muted ? 0 : p.volume,
+        signal: ctrl.signal,
+        onProgress: (f, s) => { setProgress(f); setStage(s); },
+      });
+      const name = `${safeName(`${t.artist ? t.artist + ' - ' : ''}${t.title}`)} (${quality}p).mp4`;
+      const url = URL.createObjectURL(blob);
+      setResult({ url, name });
+      setStatus('done');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') {
+        setStatus('idle');
+      } else {
+        setError((e as Error).message || 'Falha na exportação.');
+        setStatus('error');
+      }
+    }
+  };
+
+  const dims = (q: ExportQuality) => {
+    const { w, h } = frameSize(layout, q);
+    return `${w}×${h}`;
+  };
+
+  return (
+    <aside className="panel" aria-label="Exportar MP4">
+      <header>
+        <h2>Exportar MP4</h2>
+        <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
+      </header>
+
+      {!support.ok && <p className="err">{support.reason}</p>}
+
+      <div className="field">
+        <span className="lbl">Qualidade (lado menor do vídeo)</span>
+        <div className="opts">
+          {ent.exportQualities.map((q) => (
+            <button key={q} type="button" className={`opt ${quality === q ? 'on' : ''}`} disabled={status === 'running'} onClick={() => setQuality(q)}>
+              <b>{q}p</b>
+              <small>{dims(q)} · {q === 720 ? 'mais rápido' : 'Full HD, ficheiro maior'}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="opts">
+        <label className="field">
+          <span className="lbl">Início (s)</span>
+          <input type="number" min={0} max={total} value={start} disabled={status === 'running'} onChange={(e) => setStart(Math.max(0, Number(e.target.value) || 0))} />
+        </label>
+        <label className="field">
+          <span className="lbl">Fim (s)</span>
+          <input type="number" min={0} max={total} value={end} disabled={status === 'running'} onChange={(e) => setEnd(Math.min(total, Number(e.target.value) || 0))} />
+        </label>
+      </div>
+      <p className="hint">
+        Duração: {len}s de {total}s.
+      </p>
+
+      <label className="chk">
+        <input type="checkbox" checked={controls} disabled={status === 'running'} onChange={(e) => setControls(e.target.checked)} />
+        Incluir controlos no vídeo
+      </label>
+
+      {!t.synced && t.lyrics.length > 0 && (
+        <p className="hint">A letra desta música não está sincronizada, por isso não aparece no vídeo. Sincronize-a no painel Letra.</p>
+      )}
+      {!t.lyrics.length && <p className="hint">Sem letra: o vídeo terá só o fundo, a capa e os controlos.</p>}
+
+      {status === 'running' ? (
+        <>
+          <div className="bar"><i style={{ width: `${progress * 100}%` }} /></div>
+          <p className="hint">{stage}</p>
+          <button type="button" className="btn wide" onClick={() => abort.current?.abort()}>Cancelar</button>
+        </>
+      ) : (
+        <button type="button" className="btn primary wide" disabled={!support.ok || invalid} onClick={run}>Exportar MP4</button>
+      )}
+
+      {status === 'error' && <p className="err">{error}</p>}
+      {status === 'done' && result && (
+        <p className="hint">
+          Concluído. Se o download não começou, <a href={result.url} download={result.name} style={{ color: '#fff' }}>guarde aqui</a>.
+        </p>
+      )}
+      <p className="hint">O vídeo é gerado no seu aparelho; nada é enviado para servidores. Mantenha esta aba aberta durante a exportação.</p>
+    </aside>
+  );
+}

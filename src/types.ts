@@ -1,7 +1,25 @@
+/**
+ * Origem/qualidade de um tempo:
+ * - exact: veio de um ficheiro/fonte com tempos por palavra (enhanced LRC)
+ * - estimated: distribuído localmente dentro da linha (NÃO é medição)
+ * - manual: definido ou corrigido pelo utilizador
+ */
+export type SyncQuality = 'exact' | 'estimated' | 'manual';
+
+export interface WordTiming {
+  text: string;
+  /** segundos, no tempo da letra (antes do ajuste global `offset`) */
+  start: number;
+  end: number;
+  quality: SyncQuality;
+}
+
 export interface LyricLine {
   /** segundos; -1 quando a letra não está sincronizada */
   time: number;
   text: string;
+  /** tempos por palavra; só existe em linhas sincronizadas com texto */
+  words?: WordTiming[];
 }
 
 export type LyricsSource = 'file' | 'lrclib' | 'manual' | 'none';

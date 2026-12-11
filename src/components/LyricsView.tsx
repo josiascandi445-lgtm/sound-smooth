@@ -1,6 +1,7 @@
 import { CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LyricLine } from '../types';
 import { activeIndex } from '../lib/lrc';
+import { wordProgress, wordsFor } from '../lib/wordSync';
 
 interface Props {
   lines: LyricLine[];
@@ -15,22 +16,16 @@ interface Props {
   empty: string;
 }
 
-const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-
-function Words({ text, p }: { text: string; p: number }) {
-  const words = text.split(/\s+/).filter(Boolean);
-  const total = words.reduce((a, w) => a + w.length + 1, 0);
-  let acc = 0;
+function Words({ line, t }: { line: LyricLine; t: number }) {
+  const words = wordsFor(line);
+  if (!words) return <>{line.text}</>;
   return (
     <>
       {words.map((w, i) => {
-        const s = acc / total;
-        acc += w.length + 1;
-        const e = acc / total;
-        const wp = clamp((p - s) / (e - s));
+        const p = wordProgress(w, t);
         return (
           <Fragment key={i}>
-            <span className="w" style={{ '--wp': wp } as CSSProperties}>{w}</span>
+            <span className={`w ${p > 0 && p < 1 ? 'sing' : ''}`} style={{ '--wp': p } as CSSProperties}>{w.text}</span>
             {i < words.length - 1 ? ' ' : ''}
           </Fragment>
         );
@@ -87,9 +82,6 @@ export function LyricsView({ lines, synced, time, anchor, offset, onSeek, empty 
           const isActive = d === 0;
           const o = isActive ? 1 : Math.max(0.07, (d < 0 ? 0.3 : 0.46) - 0.075 * (abs - 1));
           const b = isActive ? 0 : Math.min(0.7 + abs * 1.3, 7);
-          const next = lines[i + 1]?.time ?? line.time + 4;
-          const dur = Math.min(next - line.time, Math.max(1, line.text.length * 0.07));
-          const p = isActive ? clamp((time - line.time) / dur) : 0;
           return (
             <p
               key={i}
@@ -98,7 +90,7 @@ export function LyricsView({ lines, synced, time, anchor, offset, onSeek, empty 
               style={{ '--o': o, '--b': `${b}px` } as CSSProperties}
               onClick={() => onSeek(Math.max(0, line.time - offset))}
             >
-              {line.text ? (isActive ? <Words text={line.text} p={p} /> : line.text) : '♪'}
+              {line.text ? (isActive ? <Words line={line} t={time} /> : line.text) : '♪'}
             </p>
           );
         })}

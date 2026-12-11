@@ -49,3 +49,4 @@ export const IconEyeOff = () => (
 );
 export const IconClose = () => <Svg><path d="M6 6l12 12M18 6 6 18" {...S} /></Svg>;
 export const IconTrash = () => <Svg><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" {...S} /></Svg>;
+export const IconDownload = () => <Svg><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" {...S} /></Svg>;

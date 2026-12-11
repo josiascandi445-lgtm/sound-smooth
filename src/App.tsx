@@ -4,7 +4,9 @@ import { ACCEPT, FORMAT_LABEL } from './lib/audioFormats';
 import { DEFAULT_PALETTE } from './lib/palette';
 import { Layout1, Layout2 } from './components/Layouts';
 import { LyricsPanel, QueuePanel } from './components/Panels';
-import { IconClose, IconEyeOff, IconList, IconLyrics, IconRecord, IconUpload } from './components/Icons';
+import { ExportPanel } from './components/ExportPanel';
+import { useSession } from './saas/session';
+import { IconClose, IconEyeOff, IconList, IconLyrics, IconRecord, IconUpload, IconDownload } from './components/Icons';
 
 const RED_PALETTE = ['#d9001c', '#8c0010', '#ff3552', '#3a4fb5'];
 
@@ -13,7 +15,8 @@ export default function App() {
   const p = usePlayer((m) => setNotices((n) => [...n, m].slice(-4)));
   const [layout, setLayout] = useState<1 | 2>(1);
   const [bgMode, setBgMode] = useState<'cover' | 'red'>('cover');
-  const [panel, setPanel] = useState<null | 'queue' | 'lyrics'>(null);
+  const [panel, setPanel] = useState<null | 'queue' | 'lyrics' | 'export'>(null);
+  const session = useSession();
   const [record, setRecord] = useState(false);
   const [hideUi, setHideUi] = useState(false);
   const [fill, setFill] = useState(false);
@@ -122,6 +125,7 @@ export default function App() {
             <button type="button" className="btn" onClick={() => setPanel(panel === 'queue' ? null : 'queue')}><IconList /> Músicas</button>
             <button type="button" className="btn" onClick={() => setPanel(panel === 'lyrics' ? null : 'lyrics')}><IconLyrics /> Letra</button>
             <button type="button" className="btn" onClick={enterRecord} disabled={empty}><IconRecord /> Gravação</button>
+            <button type="button" className="btn primary" onClick={() => setPanel(panel === 'export' ? null : 'export')} disabled={empty}><IconDownload /> Exportar MP4</button>
           </nav>
         </header>
       )}
@@ -160,7 +164,8 @@ export default function App() {
       )}
 
       {!record && panel === 'queue' && <QueuePanel p={p} onAdd={() => fileRef.current?.click()} onClose={() => setPanel(null)} />}
-      {!record && panel === 'lyrics' && <LyricsPanel p={p} onClose={() => setPanel(null)} />}
+      {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} onClose={() => setPanel(null)} />}
+      {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} onClose={() => setPanel(null)} />}
       {dragging && <div className="dropveil">Largue a música para carregar</div>}
     </div>
   );

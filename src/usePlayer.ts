@@ -5,6 +5,7 @@ import { readTags } from './lib/metadata';
 import { parseLrc, plainToLines } from './lib/lrc';
 import { DEFAULT_PALETTE, extractPalette } from './lib/palette';
 import { fetchCover, lookupTrack } from './lib/providers';
+import { withWordTimings } from './lib/wordSync';
 
 const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
@@ -248,7 +249,7 @@ export function usePlayer(onNotice: (msg: string) => void) {
       if (needLyrics) {
         const synced = res.syncedLyrics ? parseLrc(res.syncedLyrics) : [];
         if (synced.length) {
-          Object.assign(upd, { lyrics: synced, synced: true, lyricsSource: 'lrclib' });
+          Object.assign(upd, { lyrics: withWordTimings(synced, true), synced: true, lyricsSource: 'lrclib' });
         } else if (res.plainLyrics) {
           const plain = plainToLines(res.plainLyrics);
           if (plain.length) Object.assign(upd, { lyrics: plain, synced: false, lyricsSource: 'lrclib' });
@@ -291,7 +292,7 @@ export function usePlayer(onNotice: (msg: string) => void) {
           duration: tags.duration ?? 0,
           cover: tags.cover ? URL.createObjectURL(tags.cover) : null,
           palette: DEFAULT_PALETTE,
-          lyrics: tags.lyrics ?? [],
+          lyrics: withWordTimings(tags.lyrics ?? [], tags.synced ?? false),
           synced: tags.synced ?? false,
           lyricsSource: tags.lyrics?.length ? 'file' : 'none',
           offset: 0,

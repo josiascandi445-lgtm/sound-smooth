@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { Player } from '../usePlayer';
 import type { Track } from '../types';
-import { hasTimestamps, parseLrc, plainToLines } from '../lib/lrc';
+import { activeIndex, hasTimestamps, parseLrc, plainToLines } from '../lib/lrc';
 import { FORMAT_LABEL } from '../lib/audioFormats';
 import { IconClose, IconTrash, IconUpload } from './Icons';
+import type { Entitlements } from '../saas/plans';
+import { lyricsQuality, resetLineEstimate, setWordTime, withWordTimings, wordsFor } from '../lib/wordSync';
 
 export function QueuePanel({ p, onAdd, onClose }: { p: Player; onAdd: () => void; onClose: () => void }) {
   return (
@@ -44,7 +46,7 @@ const sourceLabel: Record<Track['lyricsSource'], string> = {
   none: '',
 };
 
-export function LyricsPanel({ p, onClose }: { p: Player; onClose: () => void }) {
+export function LyricsPanel({ p, ent, onClose }: { p: Player; ent: Entitlements; onClose: () => void }) {
   const t = p.current;
   const [draft, setDraft] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -62,7 +64,7 @@ export function LyricsPanel({ p, onClose }: { p: Player; onClose: () => void }) 
     const nextMarks = [...marks, at];
     if (nextMarks.length >= t.lyrics.length) {
       p.updateTrack(t.id, {
-        lyrics: t.lyrics.map((l, i) => ({ text: l.text, time: nextMarks[i] })),
+        lyrics: withWordTimings(t.lyrics.map((l, i) => ({ text: l.text, time: nextMarks[i] })), true),
         synced: true,
         lyricsSource: 'manual',
         offset: 0,
@@ -98,7 +100,7 @@ export function LyricsPanel({ p, onClose }: { p: Player; onClose: () => void }) 
     if (!text) return;
     if (hasTimestamps(text)) {
       const lines = parseLrc(text);
-      if (lines.length) p.updateTrack(t.id, { lyrics: lines, synced: true, lyricsSource: 'manual', offset: 0 });
+      if (lines.length) p.updateTrack(t.id, { lyrics: withWordTimings(lines, true), synced: true, lyricsSource: 'manual', offset: 0 });
     } else {
       p.updateTrack(t.id, { lyrics: plainToLines(text), synced: false, lyricsSource: 'manual', offset: 0 });
     }
@@ -123,6 +125,7 @@ export function LyricsPanel({ p, onClose }: { p: Player; onClose: () => void }) 
         <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
       </header>
       <p className="hint">{status}</p>
+      {t.synced && <QualityBadge lines={t.lyrics} />}
 
       {syncing ? (
         <div className="syncbox">
@@ -148,6 +151,14 @@ export function LyricsPanel({ p, onClose }: { p: Player; onClose: () => void }) 
               <button type="button" className="btn" onClick={() => p.updateTrack(t.id, { offset: Math.round((t.offset + 0.5) * 10) / 10 })}>Letra mais cedo +0,5 s</button>
             </div>
           )}
+          {t.synced && (ent.features.wordEditor ? (
+            <WordEditor p={p} t={t} />
+          ) : (
+            <div className="locked">
+              <b>Editor de palavras (VIP)</b>
+              <p className="hint">No plano gratuito pode corrigir a letra por linha (acima). No VIP pode ajustar o início e o fim de cada palavra.</p>
+            </div>
+          ))}
           <label className="lbl" htmlFor="draft">Colar letra (LRC com tempos ou texto simples)</label>
           <textarea id="draft" rows={8} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={'[00:12.30] Primeira linha\n[00:16.80] Segunda linha'} />
           <div className="row">
@@ -157,5 +168,60 @@ export function LyricsPanel({ p, onClose }: { p: Player; onClose: () => void }) 
         </>
       )}
     </aside>
+  );
+}
+
+function QualityBadge({ lines }: { lines: Track['lyrics'] }) {
+  const q = lyricsQuality(lines);
+  if (q === 'none') return null;
+  const text: Record<typeof q, string> = {
+    none: '',
+    exact: 'Tempos por palavra: exatos (vieram da fonte)',
+    manual: 'Tempos por palavra: corrigidos por si',
+    mixed: 'Tempos por palavra: mistos (exatos, estimados e/ou corrigidos)',
+    estimated: 'Tempos por palavra: ESTIMADOS (não medidos). Corrija o que não bater certo.',
+  };
+  return <span className={`qual ${q === 'estimated' || q === 'mixed' ? 'warn' : ''}`}>{text[q]}</span>;
+}
+
+function WordEditor({ p, t }: { p: Player; t: Track }) {
+  const [li, setLi] = useState(() => Math.max(0, activeIndex(t.lyrics, p.time + t.offset)));
+  useEffect(() => { setLi(Math.max(0, activeIndex(t.lyrics, p.audio.currentTime + t.offset))); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const line = t.lyrics[li];
+  const words = line ? wordsFor(line) : null;
+  const clampLine = (n: number) => Math.max(0, Math.min(t.lyrics.length - 1, n));
+  const nowLyricTime = () => p.audio.currentTime + t.offset;
+  const commit = (wi: number, patch: { start?: number; end?: number }) =>
+    p.updateTrack(t.id, { lyrics: setWordTime(t.lyrics, li, wi, patch), lyricsSource: 'manual' });
+  const num = (v: string) => { const n = parseFloat(v.replace(',', '.')); return Number.isFinite(n) ? n : null; };
+
+  return (
+    <div className="wtable">
+      <b>Editor de palavras</b>
+      <div className="row center">
+        <button type="button" className="btn" onClick={() => setLi((i) => clampLine(i - 1))} disabled={li <= 0}>◀</button>
+        <small>Linha {li + 1} de {t.lyrics.length}</small>
+        <button type="button" className="btn" onClick={() => setLi((i) => clampLine(i + 1))} disabled={li >= t.lyrics.length - 1}>▶</button>
+      </div>
+      <div className="row">
+        <button type="button" className="btn" onClick={() => setLi(clampLine(activeIndex(t.lyrics, p.audio.currentTime + t.offset)))}>Linha atual</button>
+        {line && line.time >= 0 && <button type="button" className="btn" onClick={() => { p.seek(Math.max(0, line.time - t.offset - 0.5)); p.play(); }}>Ouvir linha</button>}
+        {line && <button type="button" className="btn" onClick={() => p.updateTrack(t.id, { lyrics: resetLineEstimate(t.lyrics, li) })}>Repor estimativa</button>}
+      </div>
+      {line && <p className="hint"><b style={{ color: '#fff' }}>{line.text || '♪ (sem texto)'}</b></p>}
+      {!words && <p className="hint">Esta linha não tem palavras para ajustar.</p>}
+      {words?.map((w, wi) => (
+        <div className="wrow" key={`${li}-${wi}-${w.start.toFixed(3)}-${w.end.toFixed(3)}`}>
+          <span className="wt">{w.text}<i>{w.quality === 'exact' ? 'exato' : w.quality === 'manual' ? 'manual' : 'estimado'}</i></span>
+          <input type="text" inputMode="decimal" aria-label={`Início de ${w.text}`} defaultValue={w.start.toFixed(2)} onBlur={(e) => { const n = num(e.target.value); if (n !== null && n !== w.start) commit(wi, { start: n }); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+          <input type="text" inputMode="decimal" aria-label={`Fim de ${w.text}`} defaultValue={w.end.toFixed(2)} onBlur={(e) => { const n = num(e.target.value); if (n !== null && n !== w.end) commit(wi, { end: n }); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+          <div className="wb">
+            <button type="button" onClick={() => commit(wi, { start: nowLyricTime() })}>Início = agora</button>
+            <button type="button" onClick={() => commit(wi, { end: nowLyricTime() })}>Fim = agora</button>
+          </div>
+        </div>
+      ))}
+      <p className="hint">Tempos em segundos. Toque a música e use "= agora" na palavra que está a ser cantada.</p>
+    </div>
   );
 }

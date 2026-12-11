@@ -4,7 +4,7 @@ import { SmartBackground } from './SmartBackground';
 import { LyricsView } from './LyricsView';
 import { Controls } from './Controls';
 
-export const RATIO = { 1: 720 / 740, 2: 16 / 10 } as const;
+import { RATIO } from '../export/format';
 
 interface Props {
   p: Player;
