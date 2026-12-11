@@ -174,8 +174,7 @@ export function LyricsPanel({ p, ent, onClose }: { p: Player; ent: Entitlements;
 function QualityBadge({ lines }: { lines: Track['lyrics'] }) {
   const q = lyricsQuality(lines);
   if (q === 'none') return null;
-  const text: Record<typeof q, string> = {
-    none: '',
+  const text: Record<Exclude<typeof q, 'none'>, string> = {
     exact: 'Tempos por palavra: exatos (vieram da fonte)',
     manual: 'Tempos por palavra: corrigidos por si',
     mixed: 'Tempos por palavra: mistos (exatos, estimados e/ou corrigidos)',

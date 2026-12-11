@@ -1,3 +1,4 @@
+import { hasAudioWebCodecs } from './webcodecs';
 import type { ExportQuality } from '../../shared/entitlements';
 
 export const FPS = 30;
@@ -13,7 +14,7 @@ export function frameSize(layout: 1 | 2, quality: ExportQuality): { w: number; h
 }
 
 export function exportSupport(): { ok: boolean; reason?: string } {
-  if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') {
+  if (typeof VideoEncoder === 'undefined' || !hasAudioWebCodecs()) {
     return {
       ok: false,
       reason: 'Este browser não suporta exportação MP4 (WebCodecs). Use o Chrome, Edge ou Safari mais recentes, num computador.',

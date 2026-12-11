@@ -3,6 +3,7 @@ import type { Track } from '../types';
 import type { ExportQuality } from '../../shared/entitlements';
 import { createScene } from './renderer';
 import { FPS, frameSize, exportSupport } from './format';
+import { audioConfigSupported, newAudioData, newAudioEncoder, type AudioEncCfg } from './webcodecs';
 
 export interface ExportOptions {
   track: Track;
@@ -104,9 +105,8 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
 
   const bitrate = Math.round(w * h * FPS * 0.15);
   const vcfg = await pickVideoConfig(w, h, bitrate);
-  const acfg: AudioEncoderConfig = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 160_000 };
-  const asup = await AudioEncoder.isConfigSupported(acfg).catch(() => ({ supported: false }));
-  if (!asup.supported) throw new Error('Este browser não consegue codificar áudio AAC. Experimente o Chrome ou o Edge.');
+  const acfg: AudioEncCfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 160_000 };
+  if (!(await audioConfigSupported(acfg))) throw new Error('Este browser não consegue codificar áudio AAC. Experimente o Chrome ou o Edge.');
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -140,7 +140,7 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
     output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
     error: (e) => { fatal = e; },
   });
-  const aenc = new AudioEncoder({
+  const aenc = newAudioEncoder({
     output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
     error: (e) => { fatal = e; },
   });
@@ -155,7 +155,7 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
       const data = new Float32Array(n * 2);
       data.set(ch0.subarray(audioPos, audioPos + n), 0);
       data.set(ch1.subarray(audioPos, audioPos + n), n);
-      const ad = new AudioData({
+      const ad = newAudioData({
         format: 'f32-planar',
         sampleRate: sr,
         numberOfFrames: n,
