@@ -3,18 +3,22 @@ import type { Player } from '../usePlayer';
 import type { Entitlements, ExportQuality } from '../saas/plans';
 import { exportSupport, frameSize } from '../export/format';
 import { IconClose } from './Icons';
+import type { LyricFont } from '../lib/fonts';
+import type { LyricEffect } from '../lib/effects';
 
 interface Props {
   p: Player;
   layout: 1 | 2;
   palette: string[];
   ent: Entitlements;
+  lyricFont: LyricFont;
+  effect: LyricEffect;
   onClose: () => void;
 }
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '').trim() || 'sound-smooth';
 
-export function ExportPanel({ p, layout, palette, ent, onClose }: Props) {
+export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, onClose }: Props) {
   const t = p.current;
   const total = Math.floor(p.duration || t?.duration || 0);
   const support = exportSupport();
@@ -27,6 +31,7 @@ export function ExportPanel({ p, layout, palette, ent, onClose }: Props) {
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [result, setResult] = useState<{ url: string; name: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
 
@@ -49,6 +54,7 @@ export function ExportPanel({ p, layout, palette, ent, onClose }: Props) {
     p.pause();
     setStatus('running');
     setError('');
+    setNotice('');
     setProgress(0);
     if (result) URL.revokeObjectURL(result.url);
     setResult(null);
@@ -61,6 +67,9 @@ export function ExportPanel({ p, layout, palette, ent, onClose }: Props) {
         layout,
         palette,
         quality,
+        lyricFont,
+        effect,
+        onNotice: (m) => setNotice(m),
         start,
         end,
         showControls: controls,
@@ -146,6 +155,7 @@ export function ExportPanel({ p, layout, palette, ent, onClose }: Props) {
         <button type="button" className="btn primary wide" disabled={!support.ok || invalid} onClick={run}>Exportar MP4</button>
       )}
 
+      {notice && status !== 'error' && <p className="hint">{notice}</p>}
       {status === 'error' && <p className="err">{error}</p>}
       {status === 'done' && result && (
         <p className="hint">

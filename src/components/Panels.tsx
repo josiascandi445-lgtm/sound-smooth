@@ -5,6 +5,7 @@ import { activeIndex, hasTimestamps, parseLrc, plainToLines } from '../lib/lrc';
 import { FORMAT_LABEL } from '../lib/audioFormats';
 import { IconClose, IconTrash, IconUpload } from './Icons';
 import type { Entitlements } from '../saas/plans';
+import { LYRIC_FONTS } from '../lib/fonts';
 import { lyricsQuality, resetLineEstimate, setWordTime, withWordTimings, wordsFor } from '../lib/wordSync';
 
 export function QueuePanel({ p, onAdd, onClose }: { p: Player; onAdd: () => void; onClose: () => void }) {
@@ -46,7 +47,20 @@ const sourceLabel: Record<Track['lyricsSource'], string> = {
   none: '',
 };
 
-export function LyricsPanel({ p, ent, onClose }: { p: Player; ent: Entitlements; onClose: () => void }) {
+function FontPicker({ fontId, onFont }: { fontId: string; onFont: (id: string) => void }) {
+  return (
+    <div className="fontsel">
+      <label className="lbl" htmlFor="lyric-font">Fonte da legenda</label>
+      <select id="lyric-font" value={fontId} onChange={(e) => onFont(e.target.value)}>
+        {LYRIC_FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+      </select>
+      <div className="sample" aria-hidden="true">Sound Smooth · Aa Ça 123</div>
+      <small className="hint">Aplica-se à letra no ecrã e no vídeo exportado. As fontes (exceto Anton e Arial) são carregadas da internet quando escolhidas.</small>
+    </div>
+  );
+}
+
+export function LyricsPanel({ p, ent, fontId, onFont, onClose }: { p: Player; ent: Entitlements; fontId: string; onFont: (id: string) => void; onClose: () => void }) {
   const t = p.current;
   const [draft, setDraft] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -91,6 +105,7 @@ export function LyricsPanel({ p, ent, onClose }: { p: Player; ent: Entitlements;
       <aside className="panel">
         <header><h2>Letra</h2><button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button></header>
         <p className="hint">Carregue uma música primeiro.</p>
+        <FontPicker fontId={fontId} onFont={onFont} />
       </aside>
     );
   }
@@ -126,6 +141,7 @@ export function LyricsPanel({ p, ent, onClose }: { p: Player; ent: Entitlements;
       </header>
       <p className="hint">{status}</p>
       {t.synced && <QualityBadge lines={t.lyrics} />}
+      <FontPicker fontId={fontId} onFont={onFont} />
 
       {syncing ? (
         <div className="syncbox">

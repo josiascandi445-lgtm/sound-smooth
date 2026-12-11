@@ -3,6 +3,8 @@ import type { Track } from '../types';
 import type { ExportQuality } from '../../shared/entitlements';
 import { createScene } from './renderer';
 import { FPS, frameSize, exportSupport } from './format';
+import type { LyricEffect } from '../lib/effects';
+import { ensureFont, fontStack, type LyricFont } from '../lib/fonts';
 import { audioConfigSupported, newAudioData, newAudioEncoder, type AudioEncCfg } from './webcodecs';
 
 export interface ExportOptions {
@@ -10,6 +12,10 @@ export interface ExportOptions {
   layout: 1 | 2;
   palette: string[];
   quality: ExportQuality;
+  lyricFont: LyricFont;
+  effect: LyricEffect;
+  /** avisos não fatais (ex.: áudio em Opus) */
+  onNotice?: (msg: string) => void;
   start: number;
   end: number;
   showControls: boolean;
@@ -29,25 +35,35 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-async function pickVideoConfig(w: number, h: number, bitrate: number): Promise<VideoEncoderConfig> {
+/**
+ * Lista de configurações H.264 que o aparelho declara suportar, da melhor para a mais conservadora.
+ * Alguns telemóveis aceitam a configuração mas falham ao codificar; por isso a exportação tenta a seguinte.
+ */
+async function videoConfigs(w: number, h: number, bitrate: number): Promise<VideoEncoderConfig[]> {
   const mbs = Math.ceil(w / 16) * Math.ceil(h / 16);
   const level = mbs <= 3600 ? '1f' : mbs <= 8192 ? '28' : '33';
-  for (const profile of ['6400', '4d00', '4200']) {
-    const cfg: VideoEncoderConfig = {
-      codec: `avc1.${profile}${level}`,
-      width: w,
-      height: h,
-      bitrate,
-      framerate: FPS,
-      latencyMode: 'quality',
-      avc: { format: 'avc' },
-    };
-    try {
-      const r = await VideoEncoder.isConfigSupported(cfg);
-      if (r.supported) return cfg;
-    } catch { /* tenta o seguinte */ }
+  const out: VideoEncoderConfig[] = [];
+  for (const hw of ['no-preference', 'prefer-software'] as const) {
+    for (const profile of ['4200', '4d00', '6400']) {
+      for (const lat of ['quality', 'realtime'] as const) {
+        const cfg: VideoEncoderConfig = {
+          codec: `avc1.${profile}${level}`,
+          width: w,
+          height: h,
+          bitrate,
+          framerate: FPS,
+          latencyMode: lat,
+          hardwareAcceleration: hw,
+          avc: { format: 'avc' },
+        };
+        try {
+          if ((await VideoEncoder.isConfigSupported(cfg)).supported) out.push(cfg);
+        } catch { /* ignora */ }
+      }
+    }
   }
-  throw new Error(`Este aparelho não consegue codificar H.264 em ${w}×${h}. Tente a qualidade 720.`);
+  if (!out.length) throw new Error(`Este aparelho não consegue codificar H.264 em ${w}×${h}. Tente a qualidade 720.`);
+  return out;
 }
 
 /** Intensidade (0..1) por frame a partir dos graves do áudio, para animar o fundo como no reprodutor. */
@@ -86,7 +102,7 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
   const frames = Math.round(dur * FPS);
 
   o.onProgress(0, 'A carregar a fonte e as imagens…');
-  await document.fonts.load('400 40px Anton');
+  if (!(await ensureFont(o.lyricFont))) throw new Error(`Não foi possível carregar a fonte ${o.lyricFont.label}. Verifique a ligação à internet ou escolha Anton ou Arial.`);
   await document.fonts.ready;
   const [cover, logo] = await Promise.all([
     o.track.cover ? loadImage(o.track.cover).catch(() => null) : Promise.resolve(null),
@@ -104,9 +120,20 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
   const energy = energySeries(ch0, sr, startSample, frames);
 
   const bitrate = Math.round(w * h * FPS * 0.15);
-  const vcfg = await pickVideoConfig(w, h, bitrate);
-  const acfg: AudioEncCfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 160_000 };
-  if (!(await audioConfigSupported(acfg))) throw new Error('Este browser não consegue codificar áudio AAC. Experimente o Chrome ou o Edge.');
+  const vcfgs = await videoConfigs(w, h, bitrate);
+  // AAC é o ideal (compatível com tudo). Alguns telemóveis só codificam Opus: usa-se como alternativa.
+  let acfg: AudioEncCfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 160_000 };
+  let audioCodec: 'aac' | 'opus' = 'aac';
+  if (!(await audioConfigSupported(acfg))) {
+    const opus: AudioEncCfg = { codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 128_000 };
+    if (sr === 48000 && (await audioConfigSupported(opus))) {
+      acfg = opus;
+      audioCodec = 'opus';
+      o.onNotice?.('Este aparelho não codifica AAC; o áudio foi gravado em Opus. O vídeo toca no Chrome, VLC e na maioria das galerias, mas algumas apps (ex.: redes sociais) podem pedir para converter.');
+    } else {
+      throw new Error('Este aparelho não consegue codificar áudio (AAC nem Opus). Experimente o Chrome ou o Edge mais recentes.');
+    }
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -126,12 +153,19 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
     showControls: o.showControls,
     volume: o.volume,
     trackDuration: o.track.duration || audio.duration,
+    lyricFont: fontStack(o.lyricFont),
+    effect: o.effect,
   });
 
+  // Em telemóveis o ecrã a apagar pausa a exportação: pede ao sistema para o manter ligado.
+  let wake: { release(): Promise<void> } | null = null;
+  try { wake = (await (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen')) ?? null; } catch { /* não suportado */ }
+
+  const attempt = async (vcfg: VideoEncoderConfig): Promise<Blob> => {
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
     video: { codec: 'avc', width: w, height: h },
-    audio: { codec: 'aac', numberOfChannels: 2, sampleRate: sr },
+    audio: { codec: audioCodec, numberOfChannels: 2, sampleRate: sr },
     fastStart: 'in-memory',
   });
 
@@ -197,5 +231,24 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
   } finally {
     try { if (venc.state !== 'closed') venc.close(); } catch { /* já fechado */ }
     try { if (aenc.state !== 'closed') aenc.close(); } catch { /* já fechado */ }
+  }
+  };
+
+  try {
+  // Tenta as configurações por ordem; só desiste quando todas falharem (a mensagem inclui a causa real).
+  let last: unknown = null;
+  for (let i = 0; i < vcfgs.length; i++) {
+    try {
+      return await attempt(vcfgs[i]);
+    } catch (e) {
+      if ((e as Error).name === 'AbortError' || o.signal.aborted) throw e;
+      last = e;
+      o.onProgress(0, 'A tentar outro modo de codificação…');
+    }
+  }
+  const why = last instanceof Error ? `${last.name}: ${last.message}` : String(last);
+  throw new Error(`Não foi possível codificar o vídeo neste aparelho (${w}×${h}). Causa: ${why}`);
+  } finally {
+    void wake?.release().catch(() => {});
   }
 }

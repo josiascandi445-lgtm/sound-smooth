@@ -19,17 +19,29 @@ export interface SceneInput {
   showControls: boolean;
   volume: number;
   trackDuration: number;
+  /** pilha CSS da fonte da legenda, ex.: `"Lato", system-ui, sans-serif` */
+  lyricFont: string;
+  /** efeito de preenchimento da letra */
+  effect: 'normal' | 'soft' | 'fluid';
 }
 
 export interface Scene {
   draw(t: number, energy: number): void;
 }
 
-const FONT = 'Anton, system-ui, sans-serif';
+/** Interface (título, artista, tempos): fonte do sistema. A legenda usa `input.lyricFont`. */
+const UI = "-apple-system, 'SF Pro Display', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const easeOut = (x: number) => 1 - Math.pow(1 - clamp(x), 3.2);
+
+/** mistura duas cores hex: k=0 → a, k=1 → b */
+const mixHex = (a: string, b: string, k: number): string => {
+  const [r1, g1, b1] = rgb(a), [r2, g2, b2] = rgb(b);
+  const m = (x: number, y: number) => Math.round(x + (y - x) * clamp(k));
+  return `rgb(${m(r1, r2)},${m(g1, g2)},${m(b1, b2)})`;
+};
 
 const rgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16);
@@ -70,12 +82,12 @@ function ellipsis(ctx: Ctx, text: string, maxW: number): string {
 
 interface LineLayout { rows: string[]; size: number; h: number; top: number; gap: boolean }
 
-function layoutLyrics(ctx: Ctx, lines: LyricLine[], maxW: number, fs: number): LineLayout[] {
+function layoutLyrics(ctx: Ctx, lines: LyricLine[], maxW: number, fs: number, font: string): LineLayout[] {
   let acc = 0;
   return lines.map((l) => {
     const gap = !l.text;
     const size = gap ? fs * 0.8 : fs;
-    ctx.font = `400 ${size}px ${FONT}`;
+    ctx.font = `400 ${size}px ${font}`;
     const rows = wrap(ctx, gap ? '♪' : l.text, maxW);
     const h = rows.length * size * 1.2 + 0.64 * size;
     const out = { rows, size, h, top: acc, gap };
@@ -157,7 +169,7 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
     v === 1
       ? { x: 5.5 * u, y: 20 * u, w: W - 11 * u, h: H - 42 * u, anchor: 0.2, fs: 6.2 * u, base: '#ffc9d3', lo: 'rgba(255,128,152,0.95)' }
       : { x: 40 * u, y: 0, w: W - 44 * u, h: H, anchor: 0.3, fs: 3.9 * u, base: '#ffffff', lo: 'rgba(255,255,255,0.55)' };
-  const layouts = layoutLyrics(ctx, input.lyrics, region.w, region.fs);
+  const layouts = layoutLyrics(ctx, input.lyrics, region.w, region.fs, input.lyricFont);
 
   function drawBackground(t: number, energy: number) {
     const [c1] = input.palette;
@@ -239,9 +251,10 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
       lctx.translate(region.x, y0 + L.h / 2);
       lctx.scale(scale, scale);
       lctx.translate(-region.x, -(y0 + L.h / 2));
-      lctx.globalAlpha = isActive ? Math.max(opacity, 0.999) : opacity;
+      // a opacidade segue a mesma curva contínua para todas as linhas (sem saltos na troca de linha)
+      lctx.globalAlpha = opacity;
       lctx.filter = hasFilter && blur > 0.05 ? `blur(${(blur * blurScale).toFixed(2)}px)` : 'none';
-      lctx.font = `400 ${L.size}px ${FONT}`;
+      lctx.font = `400 ${L.size}px ${input.lyricFont}`;
 
       if (isActive && !L.gap) {
         const line = lines[i];
@@ -256,27 +269,42 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
             const wd = words?.[wi++];
             const wp = wd ? wordProgress(wd, tt) : 0;
             const sung = wp > 0 && wp < 1;
-            // frente do preenchimento suave, igual ao CSS: branco até wp*125%-25%, cor base até wp*125%
-            const g = lctx.createLinearGradient(x, 0, x + Math.max(1, ww), 0);
-            const a0 = clamp(wp * 1.25 - 0.25);
-            const b0 = clamp(wp * 1.25);
-            g.addColorStop(0, '#fff');
-            g.addColorStop(a0, '#fff');
-            g.addColorStop(b0, region.lo);
-            g.addColorStop(1, region.lo);
+            let g: CanvasGradient | string;
+            if (wp <= 0) g = region.lo;
+            else if (wp >= 1) g = '#fff';
+            else if (input.effect === 'fluid') {
+              // Fluid: frente suave de largura FIXA (em px) que atravessa a palavra ao ritmo da voz.
+              const F = 0.9 * L.size;
+              const gg = lctx.createLinearGradient(x - F, 0, x + ww, 0);
+              const f1 = Math.min(1, wp + F / (ww + F));
+              gg.addColorStop(0, '#fff');
+              gg.addColorStop(wp, '#fff');
+              gg.addColorStop(f1, region.lo);
+              gg.addColorStop(1, region.lo);
+              g = gg;
+            } else {
+              // Normal e Soft: frente suave proporcional à palavra (igual ao CSS)
+              const gg = lctx.createLinearGradient(x, 0, x + Math.max(1, ww), 0);
+              gg.addColorStop(0, '#fff');
+              gg.addColorStop(clamp(wp * 1.25 - 0.25), '#fff');
+              gg.addColorStop(clamp(wp * 1.25), region.lo);
+              gg.addColorStop(1, region.lo);
+              g = gg;
+            }
+            const soft = input.effect === 'soft';
             lctx.save();
-            if (sung) {
+            if (sung && soft) {
               lctx.shadowColor = 'rgba(255,255,255,0.55)';
               lctx.shadowBlur = L.size * 0.28;
             }
             lctx.fillStyle = g;
-            lctx.fillText(w, x, yy - (sung ? L.size * 0.07 : 0));
+            lctx.fillText(w, x, yy - (sung && soft ? L.size * 0.07 : 0));
             lctx.restore();
             x += ww + spaceW;
           }
         });
       } else {
-        lctx.fillStyle = isActive ? '#fff' : region.base;
+        lctx.fillStyle = mixHex(region.base, '#fff', 1 - clamp(ad)); // cor acompanha a transição (sem salto)
         L.rows.forEach((row, r) => {
           lctx.fillText(row, region.x, y0 + 0.32 * L.size + (r + 0.5) * L.size * 1.2);
         });
@@ -306,7 +334,7 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#fff';
     // progresso
-    ctx.font = `400 ${c.seekFont}px ${FONT}`;
+    ctx.font = `500 ${c.seekFont}px ${UI}`;
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = 0.7;
     const left = fmt(t);
@@ -366,10 +394,10 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
     const maxW = W - tx - 5.5 * u;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = `400 ${3.4 * u}px ${FONT}`;
+    ctx.font = `700 ${3.4 * u}px ${UI}`;
     ctx.fillStyle = '#fff';
     ctx.fillText(ellipsis(ctx, input.title, maxW), tx, 9.6 * u);
-    ctx.font = `400 ${3 * u}px ${FONT}`;
+    ctx.font = `500 ${3 * u}px ${UI}`;
     ctx.fillStyle = 'rgba(255,190,200,0.8)';
     ctx.fillText(ellipsis(ctx, input.artist, maxW), tx, 13.6 * u);
 
@@ -399,10 +427,10 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
     const my = y + s + 2.4 * u;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = `400 ${2.2 * u}px ${FONT}`;
+    ctx.font = `700 ${2.2 * u}px ${UI}`;
     ctx.fillStyle = '#fff';
     ctx.fillText(ellipsis(ctx, input.title, s), x0, my + 1.375 * u);
-    ctx.font = `400 ${1.9 * u}px ${FONT}`;
+    ctx.font = `500 ${1.9 * u}px ${UI}`;
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.fillText(ellipsis(ctx, input.artist, s), x0, my + 2.75 * u + 1.19 * u);
 

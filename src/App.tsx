@@ -5,6 +5,8 @@ import { DEFAULT_PALETTE } from './lib/palette';
 import { Layout1, Layout2 } from './components/Layouts';
 import { LyricsPanel, QueuePanel } from './components/Panels';
 import { ExportPanel } from './components/ExportPanel';
+import { LYRIC_EFFECTS, loadSavedEffect, saveEffect, type LyricEffect } from './lib/effects';
+import { ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
 import { useSession } from './saas/session';
 import { IconClose, IconEyeOff, IconList, IconLyrics, IconRecord, IconUpload, IconDownload } from './components/Icons';
 
@@ -21,6 +23,16 @@ export default function App() {
   const [hideUi, setHideUi] = useState(false);
   const [fill, setFill] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [fontId, setFontId] = useState(loadSavedFontId);
+  const lyricFont = fontById(fontId);
+  useEffect(() => {
+    document.documentElement.style.setProperty('--lyric-font', fontStack(lyricFont));
+    void ensureFont(lyricFont);
+  }, [lyricFont]);
+  const [effect, setEffect] = useState<LyricEffect>(loadSavedEffect);
+  useEffect(() => { document.documentElement.dataset.fx = effect; }, [effect]);
+  const chooseEffect = (e: LyricEffect) => { setEffect(e); saveEffect(e); };
+  const chooseFont = (id: string) => { setFontId(id); saveFontId(id); };
   const fileRef = useRef<HTMLInputElement>(null);
 
   const ingest = useCallback(
@@ -118,6 +130,11 @@ export default function App() {
               <button type="button" className={layout === 1 ? 'on' : ''} onClick={() => setLayout(1)}>Layout 01</button>
               <button type="button" className={layout === 2 ? 'on' : ''} onClick={() => setLayout(2)}>Layout 02</button>
             </div>
+            <div className="seg" role="group" aria-label="Efeito da legenda">
+              {LYRIC_EFFECTS.map((e) => (
+                <button key={e.id} type="button" title={e.hint} className={effect === e.id ? 'on' : ''} onClick={() => chooseEffect(e.id)}>{e.label}</button>
+              ))}
+            </div>
             <div className="seg" role="group" aria-label="Fundo">
               <button type="button" className={bgMode === 'cover' ? 'on' : ''} onClick={() => setBgMode('cover')}>Fundo da capa</button>
               <button type="button" className={bgMode === 'red' ? 'on' : ''} onClick={() => setBgMode('red')}>Vermelho</button>
@@ -164,8 +181,8 @@ export default function App() {
       )}
 
       {!record && panel === 'queue' && <QueuePanel p={p} onAdd={() => fileRef.current?.click()} onClose={() => setPanel(null)} />}
-      {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} onClose={() => setPanel(null)} />}
-      {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} onClose={() => setPanel(null)} />}
+      {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} fontId={fontId} onFont={chooseFont} onClose={() => setPanel(null)} />}
+      {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} lyricFont={lyricFont} effect={effect} onClose={() => setPanel(null)} />}
       {dragging && <div className="dropveil">Largue a música para carregar</div>}
     </div>
   );

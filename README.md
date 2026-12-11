@@ -38,6 +38,10 @@ Botão **Exportar MP4** na barra superior. Escolhe-se a qualidade (**720p** ou *
 - Letras não sincronizadas não aparecem no vídeo. Em Safari/Firefox sem `ctx.filter`, o desfoque das letras laterais é omitido.
 - O ficheiro é montado em memória: para músicas longas em 1080p, prefira exportar por intervalos.
 
+## Efeitos e fontes da legenda
+
+Na barra superior: **Normal** (preenche sem movimento), **Soft** (a palavra sobe ao ser preenchida) e **Fluid** (preenchimento contínuo que acompanha a voz). No painel **Letra** escolhe-se a fonte da legenda (13 opções). O resto da interface usa a fonte do sistema.
+
 ## Fonte
 
 Anton (SIL OFL) em `public/fonts/Anton.ttf`, aplicada como fonte padrão em toda a interface e no vídeo exportado.

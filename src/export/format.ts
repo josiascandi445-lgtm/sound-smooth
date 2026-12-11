@@ -17,7 +17,7 @@ export function exportSupport(): { ok: boolean; reason?: string } {
   if (typeof VideoEncoder === 'undefined' || !hasAudioWebCodecs()) {
     return {
       ok: false,
-      reason: 'Este browser não suporta exportação MP4 (WebCodecs). Use o Chrome, Edge ou Safari mais recentes, num computador.',
+      reason: 'Este browser não suporta exportação MP4 (WebCodecs). Use o Chrome ou o Edge mais recentes (no computador ou no Android).',
     };
   }
   return { ok: true };
