@@ -1,4 +1,5 @@
-import { DEFAULT_PLANS, entitlementsFor, type Entitlements, type Overrides, type PlanConfig, type PlanId, type SubscriptionState } from '../../shared/entitlements';
+import { DEFAULT_PLANS, type Entitlements, type Overrides, type PlanConfig, type PlanId } from '../../shared/entitlements';
+import { resolveAccountPlan, type ManualGrant } from '../../shared/accounts';
 import { paddleEnvName, supabaseConfigured, type Env } from './env';
 import { Supabase, eq } from './supabase';
 
@@ -7,8 +8,11 @@ export interface SubRow {
   current_period_end: string | null; cancel_at_period_end: boolean; status_changed_at: string | null; plan_id: PlanId;
 }
 export interface Account {
-  user: { id: string; email: string | null };
+  user: { id: string; email: string | null; name: string | null };
+  status: 'active' | 'suspended';
+  role: string | null;
   entitlements: Entitlements;
+  vipSource: 'subscription' | 'manual' | 'none';
   subscription: { status: string; interval: string | null; currentPeriodStart: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
   /** subscrição que conta para o plano atual (para o portal) */
   activeSubscriptionId: string | null;
@@ -28,7 +32,7 @@ export async function authenticate(req: Request, env: Env, db = new Supabase(env
   return u && u.emailConfirmed ? u : null;
 }
 
-async function loadPlans(db: Supabase): Promise<Record<PlanId, PlanConfig>> {
+export async function loadPlans(db: Supabase): Promise<Record<PlanId, PlanConfig>> {
   // A BD pode ajustar limites/features; falha → valores por defeito do código (mesma fonte que os testes).
   try {
     const rows = await db.select<{ id: PlanId; limits: Record<string, unknown> | null; features: Record<string, boolean> | null }>('plans', 'select=id,limits,features');
@@ -38,25 +42,35 @@ async function loadPlans(db: Supabase): Promise<Record<PlanId, PlanConfig>> {
   } catch { return DEFAULT_PLANS; }
 }
 
+interface GrantRow { plan_id: PlanId; expires_at: string | null; revoked_at: string | null }
+export const toGrant = (g: GrantRow): ManualGrant => ({ planId: g.plan_id, expiresAt: g.expires_at, revokedAt: g.revoked_at });
+
 export async function loadAccount(req: Request, env: Env): Promise<Account | null> {
   const db = new Supabase(env);
   const user = await authenticate(req, env, db);
   if (!user) return null;
   const penv = paddleEnvName(env);
-  const [subs, plans, ov] = await Promise.all([
+  const [subs, plans, ov, grants, profile, role] = await Promise.all([
     db.select<SubRow>('subscriptions', `user_id=${eq(user.id)}&environment=${eq(penv)}&select=*&order=updated_at.desc`),
     loadPlans(db),
     db.select<{ limits: Overrides['limits']; features: Overrides['features'] }>('user_limit_overrides', `user_id=${eq(user.id)}&select=limits,features`).catch(() => []),
+    db.select<GrantRow>('manual_plan_grants', `user_id=${eq(user.id)}&revoked_at=is.null&select=plan_id,expires_at,revoked_at`).catch(() => []),
+    db.select<{ name: string | null; status: string }>('profiles', `id=${eq(user.id)}&select=name,status`).catch(() => []),
+    db.select<{ role: string }>('admin_roles', `user_id=${eq(user.id)}&select=role`).catch(() => []),
   ]);
-  const states: SubscriptionState[] = subs.map((s) => ({ status: s.status, currentPeriodEnd: s.current_period_end, statusChangedAt: s.status_changed_at }));
+  const status: 'active' | 'suspended' = profile[0]?.status === 'suspended' ? 'suspended' : 'active';
   const now = new Date();
-  const entitlements = entitlementsFor(states, now, plans, ov[0]);
+  const toState = (s: SubRow) => ({ status: s.status, currentPeriodEnd: s.current_period_end, statusChangedAt: s.status_changed_at });
+  const resolved = resolveAccountPlan({ status, subs: subs.map(toState), grants: grants.map(toGrant), now, plans, overrides: ov[0] });
   // a subscrição "principal" é a primeira que concede VIP; senão a mais recente
-  const grants = subs.find((s) => entitlementsFor([{ status: s.status, currentPeriodEnd: s.current_period_end, statusChangedAt: s.status_changed_at }], now, plans).plan === 'vip');
-  const main = grants ?? subs[0] ?? null;
+  const grantsVip = subs.find((s) => resolveAccountPlan({ status, subs: [toState(s)], grants: [], now, plans }).entitlements.plan === 'vip');
+  const main = grantsVip ?? subs[0] ?? null;
   return {
-    user: { id: user.id, email: user.email },
-    entitlements,
+    user: { id: user.id, email: user.email, name: profile[0]?.name ?? null },
+    status,
+    role: role[0]?.role ?? null,
+    entitlements: resolved.entitlements,
+    vipSource: resolved.source,
     subscription: main ? { status: main.status, interval: main.interval, currentPeriodStart: main.current_period_start, currentPeriodEnd: main.current_period_end, cancelAtPeriodEnd: main.cancel_at_period_end } : null,
     activeSubscriptionId: main?.paddle_subscription_id ?? null,
   };

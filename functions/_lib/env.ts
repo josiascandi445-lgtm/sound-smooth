@@ -14,6 +14,8 @@ export interface Env {
   PADDLE_CLIENT_TOKEN?: string;
   /** SEGREDO. Chave secreta do destino de notificações (pdl_ntfset_...). */
   PADDLE_WEBHOOK_SECRET?: string;
+  /** SEGREDO/protegido. Email que pode tornar-se o PRIMEIRO administrador (só se ainda não houver nenhum). */
+  ADMIN_BOOTSTRAP_EMAIL?: string;
 }
 
 export const paddleEnvName = (env: Env): PaddleEnvName => (env.PADDLE_ENV === 'live' ? 'live' : 'sandbox');

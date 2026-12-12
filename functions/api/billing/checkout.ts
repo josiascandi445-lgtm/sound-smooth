@@ -10,10 +10,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (!env.PADDLE_API_KEY) return json({ error: 'not_configured' }, 503);
   const account = await loadAccount(request, env);
   if (!account) return json({ error: 'auth_required' }, 401);
+  if (account.status !== 'active') return json({ error: 'account_suspended' }, 403);
   if (account.entitlements.plan === 'vip') return json({ error: 'already_vip' }, 409);
 
   const body = (await request.json().catch(() => ({}))) as { interval?: string };
   if (body.interval !== 'month' && body.interval !== 'year') return json({ error: 'bad_interval' }, 400);
+  // VIP Anual: rascunho. Só vende quando existir um preço anual ATIVO em plan_prices (ativação por configuração, sem código).
 
   const db = new Supabase(env);
   const penv = paddleEnvName(env);

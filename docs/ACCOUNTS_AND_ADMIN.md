@@ -1,0 +1,77 @@
+# Contas, base de dados e administração
+
+**Estado honesto:** a lógica (regras de plano, permissões, guarda de admin, suspensão, auditoria) tem testes automáticos (70 no total). **Nada foi executado contra um Supabase real nem contra a Paddle**: o ecrã de login, o envio de emails e as migrações SQL só ficam validados quando fizer a configuração abaixo e testar.
+
+## Como funciona
+
+- **Sem conta** o player funciona como antes (FREE). Conta só é necessária para a área de conta e para subscrever.
+- **Autenticação:** o browser fala com o Supabase Auth (REST) usando só a chave `anon`. A sessão fica em `localStorage` e renova-se sozinha. O acesso a dados e planos é decidido **no backend** (`functions/api`), que valida o token no Supabase em cada pedido.
+- **Plano:** `/api/me` devolve o plano calculado no servidor: subscrição Paddle válida (via webhook) ou concessão manual ativa; conta suspensa = FREE.
+- **Admin:** todas as rotas `/api/admin/*` passam por `requireAdmin` (`functions/_lib/admin.ts`): valida o token, lê o papel em `admin_roles` e recusa tudo o resto. O botão "Admin" no ecrã é só conveniência: sem papel na base de dados, o backend devolve 403.
+- **VIP Anual:** rascunho. O checkout só vende um intervalo se existir um preço **ativo** em `plan_prices`; a página só mostra o mensal. Para ativar no futuro basta `update plan_prices set active = true where interval = 'year' and environment = '...'` (sem código).
+
+## Ficheiros
+
+| Ficheiro | Função |
+|---|---|
+| `supabase/migrations/0002_accounts_admin.sql` | nome e estado no perfil, preferências, concessões manuais, auditoria |
+| `shared/accounts.ts` | validação, permissões, plano final, estatísticas (puro, testado) |
+| `functions/_lib/account.ts`, `admin.ts` | conta autenticada e guarda de admin |
+| `functions/api/auth/config.ts` | URL e chave anon públicas |
+| `functions/api/account/*` | histórico de pagamentos, preferências |
+| `functions/api/admin/*` | sessão, estatísticas, utilizadores, detalhe/ações, atividade |
+| `src/saas/auth.ts`, `router.ts`, `session.ts` | cliente de auth, rotas por hash, sessão |
+| `src/components/AuthView.tsx`, `AccountView.tsx`, `AdminView.tsx` | ecrãs |
+
+## Configuração a fazer por si (nunca envie chaves pela conversa)
+
+### 1. Supabase (plano Free)
+1. Criar um projeto em supabase.com.
+2. **SQL Editor:** executar `0001_foundation.sql` e depois `0002_accounts_admin.sql`.
+3. **Authentication → Providers → Email:** ativar "Confirm email". Palavra-passe mínima: 8.
+4. **Authentication → URL Configuration:** *Site URL* = o seu domínio (ex.: `https://sound-smooth.pages.dev`); em *Redirect URLs* adicionar o mesmo domínio (com `/`) e os URLs de preview que usar.
+5. **Emails:** o serviço de email por defeito do Supabase tem um limite muito baixo de envios por hora e serve só para testes. Para produção configure um SMTP próprio (Authentication → SMTP). Opcional: traduzir os modelos de email (Authentication → Email Templates).
+6. **Project Settings → API:** copiar a *Project URL*, a chave *anon* e a chave *service_role*.
+
+### 2. Cloudflare Pages (Settings → Variables and Secrets)
+| Variável | Tipo |
+|---|---|
+| `SUPABASE_URL` | texto |
+| `SUPABASE_ANON_KEY` | texto |
+| `SUPABASE_SERVICE_ROLE_KEY` | **segredo** |
+| `ADMIN_BOOTSTRAP_EMAIL` | **segredo** (o seu email; ver abaixo) |
+| variáveis Paddle | ver `PADDLE_INTEGRATION.md` |
+
+Depois de alterar variáveis é preciso um novo deploy.
+
+### 3. Primeiro administrador
+Opção A (recomendada): defina `ADMIN_BOOTSTRAP_EMAIL` com o seu email, registe-se com esse email, confirme-o, entre e abra `#/admin`. O primeiro acesso cria o papel `admin` **só se ainda não existir nenhum admin** e o email estiver confirmado. Depois pode remover a variável.
+
+Opção B (manual, no SQL Editor):
+```sql
+insert into public.admin_roles (user_id, role)
+select id, 'admin' from auth.users where email = 'o-seu@email.com';
+```
+Não existe registo público de administradores; o frontend não consegue atribuir papéis.
+
+### 4. Preços Paddle
+O mensal fica `active = true`. O anual, se for criado, deve ficar **inativo** (rascunho):
+```sql
+insert into plan_prices (plan_id, interval, environment, paddle_product_id, paddle_price_id, amount, active)
+values ('vip','month','sandbox','pro_...','pri_...','5.99', true),
+       ('vip','year','sandbox','pro_...','pri_...','59.99', false);
+```
+
+## Segurança — o que está garantido por desenho
+- A `service_role` só existe em variáveis do Cloudflare e é usada apenas nas Functions.
+- RLS ligada em todas as tabelas; o cliente só lê o que é seu (perfil, subscrições, transações, preferências).
+- Suspensão: estado no perfil **e** bloqueio no Supabase Auth (impede novo login e renovação de sessão); conta suspensa = FREE e sem checkout.
+- Operações administrativas: motivo obrigatório; a auditoria é gravada **antes** da ação (se falhar, a ação não acontece); um admin não se suspende nem altera outros admins por este painel.
+- A resposta ao registo/recuperação é igual para emails existentes e inexistentes.
+
+## Limitações conhecidas
+- As estatísticas leem até 10 000 linhas por consulta (suficiente nesta fase; depois passar a agregação em SQL).
+- Receitas = soma dos pagamentos guardados pelos webhooks (valor bruto); o campo do total da transação ainda não foi confirmado na documentação da Paddle.
+- Não há limitação de pedidos (rate limiting) nos endpoints; configure uma regra no Cloudflare.
+- Mudança de email, eliminação de conta e autenticação em dois passos não estão implementados.
+- Os projetos guardados (limites 3/30) ainda não existem; por isso não são anunciados na área de conta.

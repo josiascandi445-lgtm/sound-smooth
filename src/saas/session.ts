@@ -1,11 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { buildEntitlements, type Entitlements } from '../../shared/entitlements';
 import { FREE_FALLBACK } from './plans';
 
-export interface SessionUser {
-  id: string;
-  email?: string;
-}
+export interface SessionUser { id: string; email: string | null; name: string | null }
 
 export interface SubscriptionSummary {
   status: string;
@@ -18,27 +15,36 @@ export interface SubscriptionSummary {
 
 export interface Session {
   user: SessionUser | null;
+  role: string | null;
+  status: 'active' | 'suspended';
+  vipSource: 'subscription' | 'manual' | 'none';
   entitlements: Entitlements;
   subscription: SubscriptionSummary | null;
   loading: boolean;
+  reload: () => void;
 }
 
+const BASE: Omit<Session, 'reload'> = { user: null, role: null, status: 'active', vipSource: 'none', entitlements: FREE_FALLBACK, subscription: null, loading: true };
+
 /**
- * Sessão da aplicação. O plano vem sempre de /api/me (o backend decide).
+ * Sessão da aplicação. O plano vem sempre de /api/me (o backend decide, com o token do utilizador).
  * Em `npm run dev` pode simular VIP com localStorage 'ss-dev-plan'='vip'; essa linha é removida do build de produção.
  */
-export function useSession(): Session {
-  const [state, setState] = useState<Session>({ user: null, entitlements: FREE_FALLBACK, subscription: null, loading: true });
+export function useSession(accessToken: string | null, authReady: boolean): Session {
+  const [state, setState] = useState<Omit<Session, 'reload'>>(BASE);
+  const [n, setN] = useState(0);
+  const reload = useCallback(() => setN((x) => x + 1), []);
 
   useEffect(() => {
+    if (!authReady) return;
     let alive = true;
     (async () => {
-      let next: Partial<Session> = {};
+      let next: Partial<Omit<Session, 'reload'>> = { user: null, role: null, status: 'active', vipSource: 'none', entitlements: FREE_FALLBACK, subscription: null };
       try {
-        const r = await fetch('/api/me', { headers: { accept: 'application/json' } });
+        const r = await fetch('/api/me', { headers: { accept: 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) } });
         if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
-          const d = (await r.json()) as { user: SessionUser | null; entitlements: Entitlements; subscription: SubscriptionSummary | null };
-          next = { user: d.user, entitlements: d.entitlements ?? FREE_FALLBACK, subscription: d.subscription ?? null };
+          const d = (await r.json()) as Partial<Session>;
+          next = { user: d.user ?? null, role: d.role ?? null, status: d.status ?? 'active', vipSource: d.vipSource ?? 'none', entitlements: d.entitlements ?? FREE_FALLBACK, subscription: d.subscription ?? null };
         }
       } catch {
         /* sem backend: FREE */
@@ -51,7 +57,7 @@ export function useSession(): Session {
       if (alive) setState((s) => ({ ...s, ...next, loading: false }));
     })();
     return () => { alive = false; };
-  }, []);
+  }, [accessToken, authReady, n]);
 
-  return state;
+  return { ...state, reload };
 }

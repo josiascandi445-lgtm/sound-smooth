@@ -44,11 +44,11 @@ Os mesmos nomes têm valores diferentes por ambiente do Pages: **Preview = Sandb
 2. Criar dois preços recorrentes: mensal ($5,99) e anual ($59,99). Os valores são configuração: mudar o preço = criar novo preço na Paddle e atualizar `plan_prices`; **o código não muda**.
 3. Inserir em `plan_prices` (SQL Editor do Supabase):
 ```sql
-insert into plan_prices (plan_id, interval, environment, paddle_product_id, paddle_price_id, amount)
-values ('vip','month','sandbox','pro_...','pri_...','5.99'),
-       ('vip','year','sandbox','pro_...','pri_...','59.99');
+insert into plan_prices (plan_id, interval, environment, paddle_product_id, paddle_price_id, amount, active)
+values ('vip','month','sandbox','pro_...','pri_...','5.99', true),
+       ('vip','year','sandbox','pro_...','pri_...','59.99', false); -- anual em rascunho: não aparece nem vende
 ```
-O campo `amount` serve só para mostrar; a cobrança é a do preço na Paddle. Só pode haver um preço ativo por intervalo e ambiente.
+O VIP Anual fica **inativo** (rascunho) até ser decidido: só preços com `active = true` aparecem e podem ser comprados. O campo `amount` serve só para mostrar; a cobrança é a do preço na Paddle. Só pode haver um preço ativo por intervalo e ambiente.
 
 ## 5. Webhook
 

@@ -42,6 +42,29 @@ export class Supabase {
     return true;
   }
 
+  /** DELETE com filtro obrigatório (nunca apaga a tabela inteira). */
+  async remove(table: string, query: string): Promise<void> {
+    if (!query) throw new Error('supabase_delete_needs_filter');
+    const r = await this.fetchFn(`${this.base()}/rest/v1/${table}?${query}`, { method: 'DELETE', headers: this.svc({ prefer: 'return=minimal' }) });
+    if (!r.ok) throw new Error(`supabase_delete_${table}_${r.status}`);
+  }
+
+  /** Contagem exata de linhas (cabeçalho content-range). */
+  async count(table: string, query = ''): Promise<number> {
+    const r = await this.fetchFn(`${this.base()}/rest/v1/${table}?${query}${query ? '&' : ''}select=*`, { method: 'HEAD', headers: this.svc({ prefer: 'count=exact' }) });
+    if (!r.ok) throw new Error(`supabase_count_${table}_${r.status}`);
+    const m = /\/(\d+)$/.exec(r.headers.get('content-range') ?? '');
+    return m ? Number(m[1]) : 0;
+  }
+
+  /** Bloqueia/desbloqueia o início de sessão no Supabase Auth (suspensão real, além do estado no perfil). */
+  async setBanned(userId: string, banned: boolean): Promise<void> {
+    const r = await this.fetchFn(`${this.base()}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PUT', headers: this.svc(), body: JSON.stringify({ ban_duration: banned ? '876000h' : 'none' }),
+    });
+    if (!r.ok) throw new Error(`supabase_ban_${r.status}`);
+  }
+
   async update(table: string, query: string, patch: Record<string, unknown>): Promise<void> {
     const r = await this.fetchFn(`${this.base()}/rest/v1/${table}?${query}`, { method: 'PATCH', headers: this.svc({ prefer: 'return=minimal' }), body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(`supabase_update_${table}_${r.status}`);

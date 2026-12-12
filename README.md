@@ -59,13 +59,17 @@ O código atual só tem a base em `src/saas/` e `functions/api/me.ts` (plano fre
 - **Preços como configuração:** os valores vivem na Paddle e são mapeados em `plan_prices`; o código só conhece o plano e o estado da subscrição.
 - **Tarifa Paddle abaixo de $10:** por confirmar por escrito (ver §10 do documento de arquitetura).
 
+### Contas e administração
+
+Registo, login, recuperação, área de conta (`#/conta`) e painel de administração (`#/admin`). O player continua a funcionar sem conta. Configuração e segurança: `docs/ACCOUNTS_AND_ADMIN.md`. Migrações: `supabase/migrations/0001` e `0002`.
+
 ### Pagamentos (Paddle) e testes
 
 Núcleo de pagamentos implementado (webhook assinado e idempotente, checkout e portal no servidor, permissões calculadas no backend). **Ainda não testado contra a Paddle Sandbox nem contra um Supabase real.** Variáveis, configuração, webhooks e processo de teste: `docs/PADDLE_INTEGRATION.md`. Migração da base de dados: `supabase/migrations/0001_foundation.sql`.
 
 ```bash
 npm install
-npm test             # 50 testes: letras por palavra, permissões, assinatura Paddle e fluxos de subscrição
+npm test             # 70 testes: letras por palavra, permissões, assinatura Paddle e fluxos de subscrição
 ```
 
 ## Deploy (GitHub + Cloudflare Pages)
