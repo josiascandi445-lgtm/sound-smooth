@@ -5,9 +5,13 @@ export class Supabase {
   constructor(private env: Env, private fetchFn: typeof fetch = fetch) {}
 
   private base() { return this.env.SUPABASE_URL!.replace(/\/$/, ''); }
+  /**
+   * Chaves novas (sb_secret_…) não são JWT: vão só em `apikey`. As chaves antigas (service_role, JWT) mantêm
+   * também o Authorization. Funciona com os dois formatos.
+   */
   private svc(extra: Record<string, string> = {}) {
     const k = this.env.SUPABASE_SERVICE_ROLE_KEY!;
-    return { apikey: k, authorization: `Bearer ${k}`, 'content-type': 'application/json', ...extra };
+    return { apikey: k, ...(k.startsWith('sb_') ? {} : { authorization: `Bearer ${k}` }), 'content-type': 'application/json', ...extra };
   }
 
   /** Valida o JWT do utilizador junto do Supabase Auth (não confia no conteúdo do token). */

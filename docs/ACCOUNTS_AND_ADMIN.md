@@ -31,7 +31,7 @@
 3. **Authentication → Providers → Email:** ativar "Confirm email". Palavra-passe mínima: 8.
 4. **Authentication → URL Configuration:** *Site URL* = o seu domínio (ex.: `https://sound-smooth.pages.dev`); em *Redirect URLs* adicionar o mesmo domínio (com `/`) e os URLs de preview que usar.
 5. **Emails:** o serviço de email por defeito do Supabase tem um limite muito baixo de envios por hora e serve só para testes. Para produção configure um SMTP próprio (Authentication → SMTP). Opcional: traduzir os modelos de email (Authentication → Email Templates).
-6. **Project Settings → API:** copiar a *Project URL*, a chave *anon* e a chave *service_role*.
+6. **Chaves e URL.** *Project URL*: Project Settings → **Data API** (campo "API URL", forma `https://<ref>.supabase.co`), ou o botão **Connect** no topo. Chaves: Project Settings → **API Keys**. No painel novo, a chave **Publishable** (`sb_publishable_…`) é a pública e substitui a `anon`; a **Secret** (`sb_secret_…`) substitui a `service_role`. O código aceita estas chaves novas e também as antigas (JWT).
 
 ### 2. Cloudflare Pages (Settings → Variables and Secrets)
 | Variável | Tipo |

@@ -134,3 +134,14 @@ test('suspensão: regista auditoria ANTES de agir, atualiza o perfil e bloqueia 
   assert.ok(iAudit >= 0 && iUpdate > iAudit, 'auditoria antes da alteração');
   assert.ok(db.log.includes(`ban:${USER}:876000h`));
 });
+
+test('chaves novas do Supabase (sb_…) vão só em apikey; chaves antigas (JWT) mantêm Authorization', async () => {
+  const { Supabase } = await import('../functions/_lib/supabase');
+  const seen: Record<string, string>[] = [];
+  const spy = (async (_u: string, init: RequestInit) => { seen.push(init.headers as Record<string, string>); return new Response('[]', { status: 200 }); }) as unknown as typeof fetch;
+  await new Supabase({ ...ENV, SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_abc' }, spy).select('profiles', 'select=id');
+  assert.equal(seen[0].apikey, 'sb_secret_abc');
+  assert.equal(seen[0].authorization, undefined);
+  await new Supabase({ ...ENV, SUPABASE_SERVICE_ROLE_KEY: 'eyJ.legacy.jwt' }, spy).select('profiles', 'select=id');
+  assert.equal(seen[1].authorization, 'Bearer eyJ.legacy.jwt');
+});

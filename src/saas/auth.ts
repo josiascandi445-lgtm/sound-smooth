@@ -41,7 +41,12 @@ async function call(path: string, init: { method?: string; body?: unknown; token
   if (!c.enabled || !c.url || !c.anonKey) throw new AuthError('not_configured', MESSAGES.not_configured);
   const r = await fetch(`${c.url.replace(/\/$/, '')}/auth/v1${path}`, {
     method: init.method ?? 'POST',
-    headers: { apikey: c.anonKey, 'content-type': 'application/json', authorization: `Bearer ${init.token ?? c.anonKey}` },
+    // chave nova (sb_publishable_…) não é JWT: vai só em `apikey`; o token do utilizador, quando existe, vai em Authorization
+    headers: {
+      apikey: c.anonKey,
+      'content-type': 'application/json',
+      ...(init.token ? { authorization: `Bearer ${init.token}` } : c.anonKey.startsWith('sb_') ? {} : { authorization: `Bearer ${c.anonKey}` }),
+    },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   const text = await r.text();
