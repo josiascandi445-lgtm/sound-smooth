@@ -1,147 +1,323 @@
-import { useEffect, useState } from 'react';
-import type { PlanFeatures } from '../../shared/entitlements';
+import { useEffect, useState, type ReactNode } from 'react';
+import { FEATURE_CATALOG } from '../../shared/features';
+import { validateName } from '../../shared/accounts';
+import { LYRIC_EFFECTS } from '../lib/effects';
+import { fontById } from '../lib/fonts';
 import { signOut } from '../saas/auth';
 import { getBillingConfig, openPortal, startCheckout, type BillingConfig } from '../saas/paddle';
-import { home } from '../saas/router';
+import { home, type Route } from '../saas/router';
 import type { Session } from '../saas/session';
+import { NIAlert, NICheck, NIClock, NIOut } from './NavIcons';
+import { Avatar, type EditorState } from './Shell';
 
 interface Tx { paddle_transaction_id: string; status: string; origin: string | null; amount: string | null; currency_code: string | null; occurred_at: string }
+type Identity = { name: string | null; email: string | null } | null;
 
-const FEATURES: { key: keyof PlanFeatures; label: string }[] = [
-  { key: 'wordEditor', label: 'Editor de sincronização palavra a palavra' },
-  { key: 'typographyAdvanced', label: 'Tipografia avançada' },
-  { key: 'effectsPremium', label: 'Efeitos e animações exclusivos' },
-  { key: 'presets', label: 'Presets personalizados' },
-  { key: 'premiumLayouts', label: 'Layouts premium (em breve)' },
-];
-
-const STATUS: Record<string, string> = {
-  active: 'Ativa', trialing: 'Em período de teste', past_due: 'Pagamento em atraso', paused: 'Pausada', canceled: 'Cancelada',
+const STATUS: Record<string, string> = { active: 'Ativa', trialing: 'Em período de teste', past_due: 'Pagamento em atraso', paused: 'Pausada', canceled: 'Cancelada' };
+const TX_STATUS: Record<string, { t: string; k: 'ok' | 'warn' | 'mut' }> = {
+  completed: { t: 'Pago', k: 'ok' }, paid: { t: 'Pago', k: 'ok' }, billed: { t: 'Faturado', k: 'ok' },
+  past_due: { t: 'Falhou', k: 'warn' }, canceled: { t: 'Cancelado', k: 'mut' }, ready: { t: 'Pendente', k: 'mut' }, draft: { t: 'Pendente', k: 'mut' },
 };
-const TX_STATUS: Record<string, string> = { completed: 'Pago', paid: 'Pago', billed: 'Faturado', past_due: 'Falhou', canceled: 'Cancelado', ready: 'Pendente', draft: 'Pendente' };
-
-const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-PT', { day: '2-digit', month: 'long', year: 'numeric' }) : '—');
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-PT', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 function fmtMoney(amount: string | null, cur: string | null) {
   const n = Number(amount);
   if (!amount || !cur || !Number.isFinite(n)) return '—';
   try { return (n / 100).toLocaleString('pt-PT', { style: 'currency', currency: cur }); } catch { return '—'; }
 }
+const priceLabel = (amount: string | null | undefined, cur: string | null | undefined) => {
+  const n = Number(amount);
+  if (!amount || !Number.isFinite(n)) return null;
+  try { return n.toLocaleString('pt-PT', { style: 'currency', currency: cur ?? 'USD' }); } catch { return `${amount} ${cur ?? 'USD'}`; }
+};
 
-export function AccountView({ session, accessToken, onChanged }: { session: Session; accessToken: string; onChanged: () => void }) {
+const TABS: { route: Route; label: string }[] = [
+  { route: '/conta', label: 'Visão geral' }, { route: '/conta/plano', label: 'Plano' },
+  { route: '/conta/pagamentos', label: 'Pagamentos' }, { route: '/conta/definicoes', label: 'Definições' },
+];
+
+interface Props {
+  route: Route; session: Session; identity: Identity; accessToken: string; onChanged: () => void; ed: EditorState; onGo: (r: Route) => void;
+}
+
+export function AccountView({ route, session, identity, accessToken, onChanged, ed, onGo }: Props) {
   const [txs, setTxs] = useState<Tx[] | null>(null);
+  const [txError, setTxError] = useState(false);
   const [billing, setBilling] = useState<BillingConfig | null>(null);
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState('');
-  const vip = session.entitlements.plan === 'vip';
-  const sub = session.subscription;
 
   useEffect(() => {
     let alive = true;
+    setTxError(false);
     fetch('/api/account/transactions', { headers: { authorization: `Bearer ${accessToken}` } })
-      .then((r) => (r.ok ? r.json() : { transactions: [] }))
+      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d: { transactions: Tx[] }) => alive && setTxs(d.transactions))
-      .catch(() => alive && setTxs([]));
+      .catch(() => { if (alive) { setTxs([]); setTxError(true); } });
     void getBillingConfig().then((c) => alive && setBilling(c));
     return () => { alive = false; };
-  }, [accessToken]);
+  }, [accessToken, session.state]);
 
-  async function portal(intent: 'overview' | 'cancel' | 'payment') {
-    setMsg(''); setBusy(intent);
-    try { await openPortal(accessToken, intent); } catch { setMsg('Não foi possível abrir o portal de subscrição. Tente novamente.'); }
-    setBusy('');
-  }
-  async function upgrade() {
-    setMsg(''); setBusy('upgrade');
-    try {
-      await startCheckout(accessToken, 'month', () => { setMsg('Pagamento confirmado. O seu plano VIP está ativo.'); onChanged(); });
-      setMsg('Conclua o pagamento na janela do checkout. O VIP ativa-se assim que o pagamento for confirmado.');
-    } catch (e) {
-      const c = (e as Error).message;
-      setMsg(c === 'already_vip' ? 'Já tem VIP ativo.' : c === 'account_suspended' ? 'A conta está suspensa.' : 'Não foi possível iniciar o checkout.');
-    }
-    setBusy('');
-  }
-
-  const monthly = billing?.prices?.find((p) => p.interval === 'month');
-  const price = monthly?.amount ? `${monthly.amount} ${monthly.currency_code ?? 'USD'}/mês` : null;
-  const canCancel = !!sub && (sub.status === 'active' || sub.status === 'past_due') && !sub.cancelAtPeriodEnd;
-  const renewLabel = sub?.cancelAtPeriodEnd ? 'Termina em' : 'Renova em';
+  const loading = session.state === 'loading';
+  const incomplete = !!identity && !identity.name;
 
   return (
-    <div className="sv">
-      <header className="sv-top">
-        <button type="button" className="sv-back" onClick={home}>← Voltar ao Sound Smooth</button>
-        <button type="button" className="btn" onClick={() => { void signOut().then(home); }}>Terminar sessão</button>
-      </header>
-      <main className="sv-page">
-        <h1>Conta</h1>
-        {session.status === 'suspended' && <p className="err">Esta conta está suspensa. Contacte o suporte.</p>}
+    <div className="pg">
+      <nav className="tabs" aria-label="Secções da conta">
+        {TABS.map((t) => (
+          <button key={t.route} type="button" className={route === t.route ? 'on' : ''} aria-current={route === t.route ? 'page' : undefined} onClick={() => onGo(t.route)}>{t.label}</button>
+        ))}
+      </nav>
 
-        <section className="sv-sec">
-          <h2>Perfil</h2>
-          <dl className="sv-dl">
-            <dt>Nome</dt><dd>{session.user?.name ?? '—'}</dd>
-            <dt>Email</dt><dd>{session.user?.email ?? '—'}</dd>
-          </dl>
-        </section>
+      {loading && <Banner kind="info" icon={<NIClock />}>A carregar os dados da conta…</Banner>}
+      {session.state === 'error' && (
+        <Banner kind="err" icon={<NIAlert />} action={<button type="button" className="btn small" onClick={onChanged}>Tentar novamente</button>}>
+          Não foi possível comunicar com o servidor. Os dados abaixo podem estar incompletos.
+        </Banner>
+      )}
+      {session.state === 'degraded' && (
+        <Banner kind="warn" icon={<NIAlert />} action={<button type="button" className="btn small" onClick={onChanged}>Tentar novamente</button>}>
+          A base de dados não respondeu a tudo. Mostramos os dados da sessão; o plano pode não estar atualizado.
+        </Banner>
+      )}
+      {session.state === 'expired' && (
+        <Banner kind="warn" icon={<NIAlert />} action={<button type="button" className="btn small primary" onClick={() => onGo('/entrar')}>Iniciar sessão</button>}>
+          A sua sessão expirou.
+        </Banner>
+      )}
+      {incomplete && !loading && route !== '/conta/definicoes' && (
+        <Banner kind="info" icon={<NIAlert />} action={<button type="button" className="btn small" onClick={() => onGo('/conta/definicoes')}>Completar perfil</button>}>
+          Perfil incompleto: falta o seu nome.
+        </Banner>
+      )}
+      {session.status === 'suspended' && <Banner kind="err" icon={<NIAlert />}>Esta conta está suspensa. Contacte o suporte.</Banner>}
 
-        <section className="sv-sec">
-          <h2>Plano</h2>
-          <dl className="sv-dl">
-            <dt>Plano atual</dt><dd><span className={`sv-tag ${vip ? 'vip' : ''}`}>{vip ? 'VIP' : 'FREE'}</span>{session.vipSource === 'manual' && ' · concedido pela equipa'}</dd>
-            {sub && (<>
-              <dt>Subscrição</dt><dd>{STATUS[sub.status] ?? sub.status}{sub.interval === 'month' ? ' · mensal' : sub.interval === 'year' ? ' · anual' : ''}</dd>
-              <dt>{renewLabel}</dt><dd>{fmtDate(sub.currentPeriodEnd)}</dd>
-            </>)}
-          </dl>
-          {sub && (
-            <div className="sv-actions">
-              <button type="button" className="btn" onClick={() => void portal('overview')} disabled={!!busy}>Gerir subscrição</button>
-              <button type="button" className="btn" onClick={() => void portal('payment')} disabled={!!busy}>Método de pagamento</button>
-              {canCancel && <button type="button" className="btn" onClick={() => void portal('cancel')} disabled={!!busy}>Cancelar subscrição</button>}
-            </div>
-          )}
-          {sub?.cancelAtPeriodEnd && <p className="hint">Cancelamento agendado: mantém o VIP até à data indicada.</p>}
-          {sub?.status === 'past_due' && <p className="err">O último pagamento falhou. Atualize o método de pagamento para manter o VIP.</p>}
-          {msg && <p className="sv-info" role="status">{msg}</p>}
-        </section>
-
-        {!vip && (
-          <section className="sv-sec">
-            <h2>VIP</h2>
-            <ul className="sv-feat">
-              {FEATURES.map((f) => (
-                <li key={f.key} className={session.entitlements.features[f.key] ? '' : 'locked'}>
-                  {f.label}<em>{session.entitlements.features[f.key] ? 'Incluído' : 'Só VIP'}</em>
-                </li>
-              ))}
-            </ul>
-            {billing?.enabled && price ? (
-              <button type="button" className="btn primary big" onClick={() => void upgrade()} disabled={!!busy || session.status !== 'active'}>Passar a VIP · {price}</button>
-            ) : (
-              <p className="hint">A subscrição VIP ainda não está disponível. Volte em breve.</p>
-            )}
-          </section>
-        )}
-
-        <section className="sv-sec">
-          <h2>Pagamentos</h2>
-          {txs === null ? <p className="hint">A carregar…</p> : txs.length === 0 ? <p className="hint">Ainda não há pagamentos registados.</p> : (
-            <table className="sv-table">
-              <thead><tr><th>Data</th><th>Estado</th><th>Valor</th></tr></thead>
-              <tbody>
-                {txs.map((t) => (
-                  <tr key={t.paddle_transaction_id}>
-                    <td>{fmtDate(t.occurred_at)}</td>
-                    <td>{TX_STATUS[t.status] ?? t.status}</td>
-                    <td>{fmtMoney(t.amount, t.currency_code)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      </main>
+      {route === '/conta' && <Overview session={session} identity={identity} txs={txs} loading={loading} onGo={onGo} />}
+      {route === '/conta/plano' && <PlanSection session={session} billing={billing} accessToken={accessToken} onChanged={onChanged} />}
+      {route === '/conta/pagamentos' && <Payments session={session} txs={txs} txError={txError} accessToken={accessToken} />}
+      {route === '/conta/definicoes' && <Settings identity={identity} accessToken={accessToken} onChanged={onChanged} ed={ed} />}
     </div>
+  );
+}
+
+function Banner({ kind, icon, children, action }: { kind: 'info' | 'warn' | 'err'; icon: ReactNode; children: ReactNode; action?: ReactNode }) {
+  return <div className={`banner ${kind}`} role={kind === 'err' ? 'alert' : 'status'}><span className="banner-ic">{icon}</span><p>{children}</p>{action}</div>;
+}
+
+function Overview({ session, identity, txs, loading, onGo }: { session: Session; identity: Identity; txs: Tx[] | null; loading: boolean; onGo: (r: Route) => void }) {
+  const vip = session.entitlements.plan === 'vip';
+  const sub = session.subscription;
+  const first = identity?.name?.split(' ')[0] ?? null;
+  const paid = txs?.filter((t) => t.status === 'completed' || t.status === 'paid') ?? [];
+  const last = paid[0];
+  return (
+    <>
+      <section className="hero">
+        <Avatar name={identity?.name} email={identity?.email} size={64} />
+        <div className="hero-tx">
+          <h1>{loading && !identity ? 'A carregar…' : first ? `Olá, ${first}` : 'Olá'}</h1>
+          <p>{identity?.email ?? '—'}</p>
+          <div className="tags">
+            <span className={`tag ${vip ? 'vip' : ''}`}>{vip ? 'VIP' : 'FREE'}</span>
+            <span className={`tag ${session.status === 'suspended' ? 'warn' : 'ok'}`}>{session.status === 'suspended' ? 'Conta suspensa' : 'Conta ativa'}</span>
+          </div>
+        </div>
+      </section>
+
+      <div className="cards">
+        <section className="card">
+          <h2>Plano</h2>
+          <strong className="big">{vip ? 'VIP' : 'FREE'}</strong>
+          <p className="mut">{vip ? (session.vipSource === 'manual' ? 'Concedido pela equipa.' : 'Todos os recursos VIP disponíveis.') : 'Recursos gratuitos. Veja o que o VIP acrescenta.'}</p>
+          <button type="button" className="link" onClick={() => onGo('/conta/plano')}>Ver plano</button>
+        </section>
+        <section className="card">
+          <h2>Subscrição</h2>
+          {sub ? (
+            <>
+              <strong className="big">{STATUS[sub.status] ?? sub.status}</strong>
+              <p className="mut">{sub.cancelAtPeriodEnd ? 'Termina em' : 'Renova em'} {fmtDate(sub.currentPeriodEnd)}</p>
+            </>
+          ) : (<><strong className="big">Sem subscrição</strong><p className="mut">Não existe nenhuma subscrição ativa.</p></>)}
+          <button type="button" className="link" onClick={() => onGo('/conta/pagamentos')}>Pagamentos</button>
+        </section>
+        <section className="card">
+          <h2>Último pagamento</h2>
+          {txs === null ? <p className="mut">A carregar…</p> : last ? (
+            <><strong className="big">{fmtMoney(last.amount, last.currency_code)}</strong><p className="mut">{fmtDate(last.occurred_at)}</p></>
+          ) : (<><strong className="big">—</strong><p className="mut">Sem pagamentos registados.</p></>)}
+          <button type="button" className="link" onClick={() => onGo('/conta/pagamentos')}>Histórico</button>
+        </section>
+      </div>
+
+      <section className="strip">
+        <div><b>Continuar a editar</b><p className="mut">A sua música continua a tocar enquanto navega.</p></div>
+        <button type="button" className="btn primary" onClick={home}>Abrir o editor</button>
+      </section>
+    </>
+  );
+}
+
+function PlanSection({ session, billing, accessToken, onChanged }: { session: Session; billing: BillingConfig | null; accessToken: string; onChanged: () => void }) {
+  const [msg, setMsg] = useState<{ k: 'ok' | 'err' | 'info'; t: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const vip = session.entitlements.plan === 'vip';
+  const sub = session.subscription;
+  const monthly = billing?.prices?.find((p) => p.interval === 'month');
+  const price = priceLabel(monthly?.amount, monthly?.currency_code);
+  const canBuy = !!billing?.enabled && !!price && session.status === 'active';
+
+  async function upgrade() {
+    setMsg(null); setBusy(true);
+    try {
+      await startCheckout(accessToken, 'month', () => { setMsg({ k: 'ok', t: 'Pagamento confirmado. O plano VIP está ativo.' }); onChanged(); });
+      setMsg({ k: 'info', t: 'Conclua o pagamento na janela do checkout. O VIP ativa-se quando o pagamento for confirmado pelo servidor.' });
+    } catch (e) {
+      const c = (e as Error).message;
+      setMsg({ k: 'err', t: c === 'already_vip' ? 'Já tem VIP ativo.' : c === 'account_suspended' ? 'A conta está suspensa.' : 'Não foi possível iniciar o checkout. Tente novamente.' });
+    }
+    setBusy(false);
+  }
+  async function portal(intent: 'overview' | 'cancel') {
+    setMsg(null); setBusy(true);
+    try { await openPortal(accessToken, intent); } catch { setMsg({ k: 'err', t: 'Não foi possível abrir o portal de subscrição.' }); }
+    setBusy(false);
+  }
+
+  const list = (plan: 'free' | 'vip') => FEATURE_CATALOG.filter((f) => f.plan === plan);
+  return (
+    <>
+      <h1 className="h1">Plano e subscrição</h1>
+      {sub && (
+        <section className="card wide">
+          <h2>A sua subscrição</h2>
+          <dl className="kv">
+            <dt>Estado</dt><dd>{STATUS[sub.status] ?? sub.status}</dd>
+            <dt>Ciclo</dt><dd>{sub.interval === 'month' ? 'Mensal' : sub.interval === 'year' ? 'Anual' : '—'}</dd>
+            <dt>{sub.cancelAtPeriodEnd ? 'Termina em' : 'Renova em'}</dt><dd>{fmtDate(sub.currentPeriodEnd)}</dd>
+          </dl>
+          {sub.cancelAtPeriodEnd && <p className="mut">Cancelamento agendado: mantém o VIP até à data indicada.</p>}
+          {sub.status === 'past_due' && <p className="warn-t">O último pagamento falhou. Atualize o método de pagamento no portal para manter o VIP.</p>}
+          <div className="acts">
+            <button type="button" className="btn" disabled={busy} onClick={() => void portal('overview')}>Gerir subscrição</button>
+            {(sub.status === 'active' || sub.status === 'past_due') && !sub.cancelAtPeriodEnd && <button type="button" className="btn" disabled={busy} onClick={() => void portal('cancel')}>Cancelar subscrição</button>}
+          </div>
+        </section>
+      )}
+      {msg && <p className={`note ${msg.k}`} role="status">{msg.t}</p>}
+
+      <div className="plans">
+        <section className={`plan ${!vip ? 'cur' : ''}`}>
+          <header><h2>FREE</h2>{!vip && <span className="tag">Plano atual</span>}</header>
+          <p className="price"><strong>$0</strong></p>
+          <ul>{list('free').map((f) => <li key={f.id}><NICheck />{f.label}</li>)}</ul>
+        </section>
+        <section className={`plan vipc ${vip ? 'cur' : ''}`}>
+          <header><h2>VIP Mensal</h2>{vip && <span className="tag vip">Plano atual</span>}</header>
+          <p className="price"><strong>{price ?? '—'}</strong>{price && <span>/mês</span>}</p>
+          <ul>
+            <li className="inc"><NICheck />Tudo do plano FREE</li>
+            {list('vip').map((f) => (
+              <li key={f.id} className={f.status === 'soon' ? 'soon' : ''}>
+                {f.status === 'available' ? <NICheck /> : <NIClock />}{f.label}
+                {f.status === 'soon' && <em>Em breve</em>}
+              </li>
+            ))}
+          </ul>
+          {!vip && (canBuy
+            ? <button type="button" className="btn primary wide" disabled={busy} onClick={() => void upgrade()}>Passar a VIP · {price}/mês</button>
+            : <p className="mut">A subscrição VIP ainda não está disponível. Volte em breve.</p>)}
+        </section>
+      </div>
+      <p className="mut small-t">As funcionalidades marcadas “Em breve” ainda não estão disponíveis e serão adicionadas ao VIP quando forem lançadas.</p>
+    </>
+  );
+}
+
+function Payments({ session, txs, txError, accessToken }: { session: Session; txs: Tx[] | null; txError: boolean; accessToken: string }) {
+  const [err, setErr] = useState('');
+  const hasSub = !!session.subscription;
+  async function portal(intent: 'overview' | 'payment') {
+    setErr('');
+    try { await openPortal(accessToken, intent); } catch { setErr('Não foi possível abrir o portal de pagamentos.'); }
+  }
+  return (
+    <>
+      <div className="head-row">
+        <h1 className="h1">Pagamentos</h1>
+        {hasSub && (
+          <div className="acts">
+            <button type="button" className="btn" onClick={() => void portal('overview')}>Portal de subscrição</button>
+            <button type="button" className="btn" onClick={() => void portal('payment')}>Método de pagamento</button>
+          </div>
+        )}
+      </div>
+      {err && <p className="note err" role="alert">{err}</p>}
+      {txs === null ? <p className="mut">A carregar…</p> : txError ? <p className="note err" role="alert">Não foi possível carregar o histórico de pagamentos.</p> : txs.length === 0 ? (
+        <section className="empty"><b>Ainda não há pagamentos</b><p className="mut">Quando subscrever o VIP, as transações aparecem aqui.</p></section>
+      ) : (
+        <div className="tbl" role="table" aria-label="Histórico de pagamentos">
+          <div className="tr th" role="row"><span role="columnheader">Data</span><span role="columnheader">Valor</span><span role="columnheader">Estado</span><span role="columnheader">Transação</span></div>
+          {txs.map((t) => {
+            const st = TX_STATUS[t.status] ?? { t: t.status, k: 'mut' as const };
+            return (
+              <div className="tr" role="row" key={t.paddle_transaction_id}>
+                <span role="cell" data-l="Data">{fmtDate(t.occurred_at)}</span>
+                <span role="cell" data-l="Valor">{fmtMoney(t.amount, t.currency_code)}</span>
+                <span role="cell" data-l="Estado"><span className={`tag ${st.k}`}>{st.t}</span></span>
+                <span role="cell" data-l="Transação" className="mono">{t.paddle_transaction_id}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Settings({ identity, accessToken, onChanged, ed }: { identity: Identity; accessToken: string; onChanged: () => void; ed: EditorState }) {
+  const [name, setName] = useState(identity?.name ?? '');
+  const [msg, setMsg] = useState<{ k: 'ok' | 'err'; t: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setName(identity?.name ?? ''); }, [identity?.name]);
+
+  async function save() {
+    const v = validateName(name);
+    if (!v.ok) return setMsg({ k: 'err', t: v.error });
+    setBusy(true); setMsg(null);
+    try {
+      const r = await fetch('/api/account/profile', { method: 'PATCH', headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: v.value }) });
+      if (!r.ok) throw new Error();
+      setMsg({ k: 'ok', t: 'Nome atualizado.' });
+      onChanged();
+    } catch { setMsg({ k: 'err', t: 'Não foi possível guardar o nome. Tente novamente.' }); }
+    setBusy(false);
+  }
+  const fx = LYRIC_EFFECTS.find((e) => e.id === ed.effect)?.label ?? ed.effect;
+  return (
+    <>
+      <h1 className="h1">Definições</h1>
+      <section className="card wide">
+        <h2>Informações da conta</h2>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <label>Nome<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" /></label>
+          <label>Email<input value={identity?.email ?? ''} readOnly aria-readonly="true" /></label>
+          {msg && <p className={`note ${msg.k}`} role="status">{msg.t}</p>}
+          <div className="acts"><button type="submit" className="btn primary" disabled={busy || name.trim() === (identity?.name ?? '')}>Guardar nome</button></div>
+        </form>
+      </section>
+      <section className="card wide">
+        <h2>Preferências do editor</h2>
+        <dl className="kv">
+          <dt>Tipografia</dt><dd>{fontById(ed.fontId).label}</dd>
+          <dt>Estilo da legenda</dt><dd>{fx}</dd>
+          <dt>Layout</dt><dd>Layout {ed.layout === 1 ? '01' : '02'}</dd>
+        </dl>
+        <p className="mut">Guardadas automaticamente na sua conta e aplicadas sempre que inicia sessão. Altere-as no editor.</p>
+        <div className="acts"><button type="button" className="btn" onClick={home}>Abrir o editor</button></div>
+      </section>
+      <section className="card wide">
+        <h2>Sessão</h2>
+        <p className="mut">Termina a sessão neste dispositivo. A música e o projeto atuais não são afetados.</p>
+        <div className="acts"><button type="button" className="btn" onClick={() => { void signOut().then(home); }}><NIOut /> Terminar sessão</button></div>
+      </section>
+    </>
   );
 }

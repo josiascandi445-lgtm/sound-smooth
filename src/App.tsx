@@ -3,19 +3,19 @@ import { usePlayer } from './usePlayer';
 import { ACCEPT, FORMAT_LABEL } from './lib/audioFormats';
 import { DEFAULT_PALETTE } from './lib/palette';
 import { Layout1, Layout2 } from './components/Layouts';
-import { LyricsPanel, QueuePanel } from './components/Panels';
+import { LyricsPanel, QueuePanel, StylePanel } from './components/Panels';
 import { ExportPanel } from './components/ExportPanel';
-import { LYRIC_EFFECTS, loadSavedEffect, saveEffect, type LyricEffect } from './lib/effects';
-import { ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
+import { loadSavedEffect, saveEffect, type LyricEffect } from './lib/effects';
+import { LYRIC_FONTS, ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
 import { useSession } from './saas/session';
-import { bootResult, initAuth, useAuth } from './saas/auth';
-import { go, useRoute } from './saas/router';
+import { bootResult, initAuth, signOut, useAuth } from './saas/auth';
+import { go, isAccountRoute, useRoute } from './saas/router';
 import { AuthView } from './components/AuthView';
 import { AccountView } from './components/AccountView';
 import { AdminView } from './components/AdminView';
+import { BottomNav, MiniPlayer, Sidebar, StyleControls, TopBar, type EditorState } from './components/Shell';
 import { sanitizePrefs } from '../shared/accounts';
-import { LYRIC_FONTS } from './lib/fonts';
-import { IconClose, IconEyeOff, IconList, IconLyrics, IconRecord, IconUpload, IconDownload } from './components/Icons';
+import { IconClose, IconEyeOff, IconUpload } from './components/Icons';
 
 const RED_PALETTE = ['#d9001c', '#8c0010', '#ff3552', '#3a4fb5'];
 
@@ -24,7 +24,7 @@ export default function App() {
   const p = usePlayer((m) => setNotices((n) => [...n, m].slice(-4)));
   const [layout, setLayout] = useState<1 | 2>(1);
   const [bgMode, setBgMode] = useState<'cover' | 'red'>('cover');
-  const [panel, setPanel] = useState<null | 'queue' | 'lyrics' | 'export'>(null);
+  const [panel, setPanel] = useState<null | 'queue' | 'lyrics' | 'export' | 'style'>(null);
   const auth = useAuth();
   const session = useSession(auth.accessToken, auth.ready);
   const route = useRoute();
@@ -143,13 +143,29 @@ export default function App() {
     document.title = p.current ? `${p.current.title} — Sound Smooth` : 'Sound Smooth';
   }, [p.current?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* sessão expirada: termina a sessão local e pede novo início de sessão (não deixa a interface num estado incoerente) */
+  useEffect(() => {
+    if (session.state !== 'expired') return;
+    void signOut();
+    setAuthNotice('A sua sessão expirou. Inicie sessão novamente.');
+    if (route !== '') go('/entrar');
+  }, [session.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const palette = bgMode === 'red' ? RED_PALETTE : p.current?.palette ?? DEFAULT_PALETTE;
   const Layout = layout === 1 ? Layout1 : Layout2;
   const empty = p.tracks.length === 0;
 
+  const ed: EditorState = { layout, setLayout, effect, setEffect: chooseEffect, bgMode, setBgMode, fontId, setFont: chooseFont };
+  // identidade: base de dados (via /api/me); se ainda não chegou ou falhou, a da própria sessão autenticada
+  const identity = session.user ?? (auth.session ? { id: auth.session.user.id, name: auth.session.user.name, email: auth.session.user.email } : null);
+  const plan = session.entitlements.plan;
+  const onPage = route !== '';
+  const authScreen = route === '/entrar' || route === '/redefinir' || ((isAccountRoute(route) || route === '/admin') && auth.ready && !auth.session);
+  const closePanel = () => setPanel(null);
+
   return (
     <div
-      className={`app ${record ? 'record' : ''} ${record && hideUi ? 'ui-off' : ''}`}
+      className={`app shell ${record ? 'record' : ''} ${record && hideUi ? 'ui-off' : ''}`}
       onDoubleClick={() => record && setHideUi((v) => !v)}
     >
       <input
@@ -165,58 +181,57 @@ export default function App() {
       />
 
       {!record && (
-        <header className="topbar">
-          <img className="brand" src="/logo-2.png" alt="Sound Smooth by Bug Shop Apps" />
-          <nav>
-            <button type="button" className="btn primary" onClick={() => fileRef.current?.click()}><IconUpload /> Carregar música</button>
-            <div className="seg" role="group" aria-label="Layout">
-              <button type="button" className={layout === 1 ? 'on' : ''} onClick={() => setLayout(1)}>Layout 01</button>
-              <button type="button" className={layout === 2 ? 'on' : ''} onClick={() => setLayout(2)}>Layout 02</button>
-            </div>
-            <div className="seg" role="group" aria-label="Efeito da legenda">
-              {LYRIC_EFFECTS.map((e) => (
-                <button key={e.id} type="button" title={e.hint} className={effect === e.id ? 'on' : ''} onClick={() => chooseEffect(e.id)}>{e.label}</button>
-              ))}
-            </div>
-            <div className="seg" role="group" aria-label="Fundo">
-              <button type="button" className={bgMode === 'cover' ? 'on' : ''} onClick={() => setBgMode('cover')}>Fundo da capa</button>
-              <button type="button" className={bgMode === 'red' ? 'on' : ''} onClick={() => setBgMode('red')}>Vermelho</button>
-            </div>
-            <button type="button" className="btn" onClick={() => setPanel(panel === 'queue' ? null : 'queue')}><IconList /> Músicas</button>
-            <button type="button" className="btn" onClick={() => setPanel(panel === 'lyrics' ? null : 'lyrics')}><IconLyrics /> Letra</button>
-            <button type="button" className="btn" onClick={enterRecord} disabled={empty}><IconRecord /> Gravação</button>
-            <button type="button" className="btn primary" onClick={() => setPanel(panel === 'export' ? null : 'export')} disabled={empty}><IconDownload /> Exportar MP4</button>
-            {auth.enabled && (auth.session
-              ? <button type="button" className="btn" onClick={() => go('/conta')}>{session.entitlements.plan === 'vip' ? 'VIP · ' : ''}Conta</button>
-              : <button type="button" className="btn" onClick={() => go('/entrar')}>Entrar</button>)}
-            {session.role === 'admin' && <button type="button" className="btn" onClick={() => go('/admin')}>Admin</button>}
-          </nav>
-        </header>
+        <Sidebar
+          route={route} panel={panel} setPanel={setPanel} go={go} onUpload={() => fileRef.current?.click()}
+          tracks={p.tracks.length} ed={ed} authEnabled={auth.enabled} user={identity} plan={plan} isAdmin={session.role === 'admin'}
+        />
       )}
 
-      {!record && notices.length > 0 && (
-        <div className="notices" role="status">
-          {notices.map((n, i) => (
-            <p key={i}>
-              <span>{n}</span>
-              <button type="button" className="ghost" aria-label="Dispensar" onClick={() => setNotices((l) => l.filter((_, j) => j !== i))}><IconClose /></button>
-            </p>
-          ))}
-        </div>
-      )}
-
-      <main className="stage">
-        {empty ? (
-          <div className="drop">
-            <img src="/logo-2.png" alt="Sound Smooth" />
-            <button type="button" className="btn primary big" onClick={() => fileRef.current?.click()}><IconUpload /> Carregar música</button>
-            <p>ou arraste os ficheiros para aqui</p>
-            <small>{FORMAT_LABEL}</small>
-          </div>
-        ) : (
-          <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
+      <div className="main">
+        {!record && (
+          <TopBar
+            p={p} route={route} go={go} authEnabled={auth.enabled} user={identity}
+            onRecord={enterRecord} exportOpen={panel === 'export'} onExport={() => setPanel(panel === 'export' ? null : 'export')}
+          />
         )}
-      </main>
+
+        {!record && notices.length > 0 && (
+          <div className="notices" role="status">
+            {notices.map((n, i) => (
+              <p key={i}>
+                <span>{n}</span>
+                <button type="button" className="ghost" aria-label="Dispensar" onClick={() => setNotices((l) => l.filter((_, j) => j !== i))}><IconClose /></button>
+              </p>
+            ))}
+          </div>
+        )}
+
+        {/* o editor fica sempre montado (a música continua a tocar); fora da rota inicial apenas se oculta */}
+        <main className={`stage ${onPage && !record ? 'off' : ''}`}>
+          {empty ? (
+            <div className="drop">
+              <img src="/logo-2.png" alt="Sound Smooth" />
+              <button type="button" className="btn primary big" onClick={() => fileRef.current?.click()}><IconUpload /> Carregar música</button>
+              <p>ou arraste os ficheiros para aqui</p>
+              <small>{FORMAT_LABEL}</small>
+            </div>
+          ) : (
+            <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
+          )}
+        </main>
+
+        {!record && onPage && !authScreen && (
+          <div className="page-scroll">
+            {isAccountRoute(route) && auth.session && auth.accessToken && (
+              <AccountView route={route} session={session} identity={identity} accessToken={auth.accessToken} onChanged={session.reload} ed={ed} onGo={go} />
+            )}
+            {route === '/admin' && auth.session && auth.accessToken && <AdminView accessToken={auth.accessToken} />}
+          </div>
+        )}
+        {!record && onPage && !authScreen && <MiniPlayer p={p} onOpen={() => go('')} />}
+      </div>
+
+      {!record && <BottomNav route={route} panel={panel} setPanel={setPanel} go={go} authEnabled={auth.enabled} hasUser={!!auth.session} />}
 
       {record && (
         <div className="rec-bar">
@@ -227,22 +242,19 @@ export default function App() {
         </div>
       )}
 
-      {!record && panel === 'queue' && <QueuePanel p={p} onAdd={() => fileRef.current?.click()} onClose={() => setPanel(null)} />}
-      {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} fontId={fontId} onFont={chooseFont} onClose={() => setPanel(null)} />}
-      {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} lyricFont={lyricFont} effect={effect} onClose={() => setPanel(null)} />}
-      {/* vistas de conta (por cima do player, que continua montado e a tocar) */}
-      {route === '/entrar' && (auth.session && auth.accessToken
-        ? <AccountView session={session} accessToken={auth.accessToken} onChanged={session.reload} />
-        : <AuthView key="login" enabled={auth.enabled} next="/conta" notice={authNotice} />)}
-      {route === '/redefinir' && (auth.session
+      {!record && panel && <button type="button" className="scrim" aria-label="Fechar painel" onClick={closePanel} />}
+      {!record && panel === 'queue' && <QueuePanel p={p} onAdd={() => fileRef.current?.click()} onClose={closePanel} />}
+      {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} onClose={closePanel} />}
+      {!record && panel === 'style' && <StylePanel onClose={closePanel}><StyleControls ed={ed} /></StylePanel>}
+      {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} lyricFont={lyricFont} effect={effect} onClose={closePanel} />}
+
+      {/* ecrãs de autenticação (por cima de tudo; o player continua a tocar por baixo) */}
+      {authScreen && route === '/redefinir' && (auth.session
         ? <AuthView key="reset" mode="reset" enabled={auth.enabled} />
         : auth.ready ? <AuthView key="forgot" mode="forgot" enabled={auth.enabled} notice="O link expirou. Peça um novo." /> : null)}
-      {route === '/conta' && (auth.session && auth.accessToken
-        ? <AccountView session={session} accessToken={auth.accessToken} onChanged={session.reload} />
-        : auth.ready ? <AuthView key="login-conta" enabled={auth.enabled} next="/conta" notice={authNotice} /> : <div className="sv" />)}
-      {route === '/admin' && (auth.session && auth.accessToken
-        ? <AdminView accessToken={auth.accessToken} />
-        : auth.ready ? <AuthView key="login-admin" enabled={auth.enabled} next="/admin" /> : <div className="sv" />)}
+      {authScreen && route !== '/redefinir' && (auth.session && auth.accessToken && route === '/entrar'
+        ? null
+        : <AuthView key={`login-${route}`} enabled={auth.enabled} next={route === '/admin' ? '/admin' : '/conta'} notice={authNotice} />)}
       {dragging && <div className="dropveil">Largue a música para carregar</div>}
     </div>
   );

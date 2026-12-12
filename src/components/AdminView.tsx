@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { home } from '../saas/router';
+import { Avatar } from './Shell';
 
 type Tab = 'dashboard' | 'users' | 'activity';
 
@@ -39,32 +39,27 @@ export function AdminView({ accessToken }: { accessToken: string }) {
     return () => { alive = false; };
   }, [accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (allowed === null) return <div className="sv"><p className="hint sv-pad">A verificar permissões…</p></div>;
+  if (allowed === null) return <div className="pg"><p className="mut">A verificar permissões…</p></div>;
   if (!allowed) {
     return (
-      <div className="sv">
-        <header className="sv-top"><button type="button" className="sv-back" onClick={home}>← Voltar ao Sound Smooth</button></header>
-        <main className="sv-page"><h1>Sem permissão</h1><p className="hint">Esta área é reservada à administração.</p></main>
+      <div className="pg">
+        <h1>Sem permissão</h1>
+        <p className="mut">Esta área é reservada à administração.</p>
       </div>
     );
   }
 
   return (
-    <div className="sv sv-admin">
-      <header className="sv-top">
-        <button type="button" className="sv-back" onClick={home}>← Voltar ao Sound Smooth</button>
-        <span className="sv-brand">Administração</span>
-      </header>
-      <nav className="sv-tabs" role="tablist">
+    <div className="pg wide">
+      <h1>Administração</h1>
+      <nav className="tabs" role="tablist">
         {([['dashboard', 'Painel'], ['users', 'Utilizadores'], ['activity', 'Atividade']] as [Tab, string][]).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>
         ))}
       </nav>
-      <main className="sv-page wide">
-        {tab === 'dashboard' && <Dashboard hdr={hdr} />}
-        {tab === 'users' && <Users hdr={hdr} />}
-        {tab === 'activity' && <Activity hdr={hdr} />}
-      </main>
+      {tab === 'dashboard' && <Dashboard hdr={hdr} />}
+      {tab === 'users' && <Users hdr={hdr} />}
+      {tab === 'activity' && <Activity hdr={hdr} />}
     </div>
   );
 }
@@ -78,27 +73,48 @@ function Dashboard({ hdr }: { hdr: Hdr }) {
     fetch('/api/admin/stats', { headers: hdr }).then(async (r) => (r.ok ? setD(await r.json()) : setErr('Não foi possível carregar as estatísticas.'))).catch(() => setErr('Não foi possível carregar as estatísticas.'));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <p className="err">{err}</p>;
-  if (!d) return <p className="hint">A carregar…</p>;
+  if (!d) return <p className="mut">A carregar…</p>;
   const s = d.stats;
-  const tiles: [string, string | number][] = [
-    ['Utilizadores', s.totalUsers], ['FREE', s.freeUsers], ['VIP', s.vipUsers], ['Suspensos', s.suspendedUsers],
-    ['Assinaturas ativas', s.subscriptions.active], ['Em atraso', s.subscriptions.past_due], ['Canceladas', s.subscriptions.canceled], ['Pagamentos concluídos', s.completedPayments],
+  const tiles: [string, string | number, string][] = [
+    ['Utilizadores', s.totalUsers, ''], ['FREE', s.freeUsers, ''], ['VIP', s.vipUsers, 'acc'], ['Subscrições ativas', s.subscriptions.active, 'cy'],
+    ['Em atraso', s.subscriptions.past_due, ''], ['Canceladas', s.subscriptions.canceled, ''], ['Suspensos', s.suspendedUsers, ''], ['Pagamentos concluídos', s.completedPayments, ''],
   ];
   return (
     <>
-      <p className="hint">Ambiente de pagamentos: <strong>{d.environment === 'live' ? 'Produção (Live)' : 'Teste (Sandbox)'}</strong>{d.truncated && ' · dados limitados às primeiras 10 000 linhas'}</p>
-      <div className="sv-tiles">
-        {tiles.map(([k, v]) => (<div key={k} className="sv-tile"><span>{k}</span><strong>{v}</strong></div>))}
+      <p className="mut">Ambiente de pagamentos: <strong>{d.environment === 'live' ? 'Produção (Live)' : 'Teste (Sandbox)'}</strong>{d.truncated && ' · dados limitados às primeiras 10 000 linhas'}</p>
+      <div className="kpis">
+        {tiles.map(([k, v, c]) => (<div key={k} className={`kpi ${c}`}><span>{k}</span><strong>{v}</strong></div>))}
       </div>
-      <section className="sv-sec">
-        <h2>Receitas registadas</h2>
-        {Object.keys(s.revenue).length === 0 ? <p className="hint">Sem pagamentos registados.</p> : (
-          <ul className="sv-plain">{Object.entries(s.revenue).map(([c, v]) => <li key={c}>{money(v, c)}</li>)}</ul>
-        )}
-        <p className="hint">Soma dos pagamentos concluídos guardados pelos webhooks (valores brutos da Paddle, antes de taxas e impostos). Não substitui o painel financeiro da Paddle.</p>
-        <p className="hint">VIP: {s.vipBySubscription} por subscrição · {s.vipManual} concedidos manualmente.</p>
-      </section>
+      <div className="split has-detail">
+        <section className="panel-box">
+          <h2>Receitas registadas</h2>
+          {Object.keys(s.revenue).length === 0 ? <p className="mut">Sem pagamentos registados.</p> : (
+            <ul className="act-list">{Object.entries(s.revenue).map(([c, v]) => <li key={c}><b>{money(v, c)}</b></li>)}</ul>
+          )}
+          <p className="mut small-t">Soma dos pagamentos concluídos guardados pelos webhooks (valores brutos da Paddle, antes de taxas e impostos). Não substitui o painel financeiro da Paddle.</p>
+          <p className="mut small-t">VIP: {s.vipBySubscription} por subscrição · {s.vipManual} concedidos manualmente.</p>
+        </section>
+        <RecentActivity hdr={hdr} />
+      </div>
     </>
+  );
+}
+
+function RecentActivity({ hdr }: { hdr: Hdr }) {
+  const [items, setItems] = useState<ActivityItem[] | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    fetch('/api/admin/activity?page=0', { headers: hdr })
+      .then(async (r) => { if (!r.ok) throw new Error(); setItems(((await r.json()) as { items: ActivityItem[] }).items.slice(0, 6)); })
+      .catch(() => setErr(true));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="panel-box">
+      <h2>Atividade recente</h2>
+      {err ? <p className="err">Não foi possível carregar a atividade.</p> : !items ? <p className="mut">A carregar…</p> : items.length === 0 ? <p className="mut">Sem atividade administrativa registada.</p> : (
+        <ul className="act-list">{items.map((a) => <li key={a.id}><b>{ACTION_LABEL[a.action] ?? a.action}</b><small>{fmt(a.at)}{a.detail?.reason ? ` · ${a.detail.reason}` : ''}</small></li>)}</ul>
+      )}
+    </section>
   );
 }
 
@@ -122,26 +138,23 @@ function Users({ hdr }: { hdr: Hdr }) {
   useEffect(() => { const t = setTimeout(() => { void load(); }, 250); return () => clearTimeout(t); }, [load]);
 
   return (
-    <div className="sv-split">
+    <div className={`split ${sel ? 'has-detail' : ''}`}>
       <div>
-        <input className="sv-search" type="search" placeholder="Pesquisar por nome ou email" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+        <input className="search" style={{ marginBottom: 12 }} type="search" placeholder="Pesquisar por nome ou email" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         {err && <p className="err">{err}</p>}
-        {rows === null ? <p className="hint">A carregar…</p> : rows.length === 0 ? <p className="hint">Nenhum utilizador encontrado.</p> : (
-          <table className="sv-table sel">
-            <thead><tr><th>Nome</th><th>Email</th><th>Plano</th><th>Estado</th><th>Registo</th></tr></thead>
-            <tbody>
-              {rows.map((u) => (
-                <tr key={u.id} className={sel === u.id ? 'on' : ''} onClick={() => setSel(u.id)}>
-                  <td>{u.name ?? '—'}</td><td>{u.email ?? '—'}</td>
-                  <td><span className={`sv-tag ${u.plan === 'vip' ? 'vip' : ''}`}>{u.plan.toUpperCase()}</span></td>
-                  <td>{u.status === 'suspended' ? <span className="sv-tag warn">Suspensa</span> : 'Ativa'}</td>
-                  <td>{fmt(u.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {rows === null ? <p className="mut">A carregar…</p> : rows.length === 0 ? <p className="mut">Nenhum utilizador encontrado.</p> : (
+          <div className="tbl">
+            {rows.map((u) => (
+              <button type="button" key={u.id} className={`urow ${sel === u.id ? 'on' : ''}`} onClick={() => setSel(u.id)}>
+                <Avatar name={u.name} email={u.email} size={34} />
+                <span className="u-tx"><b>{u.name ?? 'Sem nome'}</b><small>{u.email ?? '—'} · registo {fmt(u.createdAt)}</small></span>
+                {u.status === 'suspended' && <span className="tag warn">Suspensa</span>}
+                <span className={`tag ${u.plan === 'vip' ? 'vip' : ''}`}>{u.plan.toUpperCase()}</span>
+              </button>
+            ))}
+          </div>
         )}
-        <div className="sv-actions">
+        <div className="acts" style={{ marginTop: 8 }}>
           <button type="button" className="btn" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Anterior</button>
           <button type="button" className="btn" disabled={!more} onClick={() => setPage((p) => p + 1)}>Seguinte</button>
         </div>
@@ -178,27 +191,27 @@ function UserDetail({ id, hdr, onClose, onChanged }: { id: string; hdr: Hdr; onC
     setBusy(false);
   }
 
-  if (!d) return <aside className="sv-detail"><p className="hint">{msg || 'A carregar…'}</p></aside>;
+  if (!d) return <aside className="detail"><p className="mut">{msg || 'A carregar…'}</p></aside>;
   const p = d.profile;
   const suspended = p.status === 'suspended';
   const hasGrant = d.grants.some((g) => !g.revoked_at && (!g.expires_at || Date.parse(g.expires_at) > Date.now()));
   return (
-    <aside className="sv-detail">
-      <div className="sv-detail-head">
-        <div><h2>{p.name ?? 'Sem nome'}</h2><p className="hint">{p.email}</p></div>
+    <aside className="detail">
+      <div className="head-row">
+        <div><div className="hero-tx"><h2 style={{ color: 'var(--tx)', fontSize: 18, margin: 0 }}>{p.name ?? 'Sem nome'}</h2><p className="mut">{p.email}</p></div></div>
         <button type="button" className="btn" onClick={onClose}>Fechar</button>
       </div>
-      <dl className="sv-dl">
+      <dl className="kv">
         <dt>Registo</dt><dd>{fmt(p.created_at)}</dd>
         <dt>Conta</dt><dd>{suspended ? `Suspensa em ${fmt(p.suspended_at)}${p.suspended_reason ? ` — ${p.suspended_reason}` : ''}` : 'Ativa'}{d.isAdmin && ' · administrador'}</dd>
       </dl>
 
       <h3>Gerir</h3>
-      {d.isAdmin ? <p className="hint">Contas administrativas não são alteradas por este painel.</p> : (
-        <div className="sv-form">
+      {d.isAdmin ? <p className="mut">Contas administrativas não são alteradas por este painel.</p> : (
+        <div className="form">
           <label>Motivo (obrigatório, fica registado)<input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
           <label>VIP até (opcional)<input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} /></label>
-          <div className="sv-actions">
+          <div className="acts" style={{ marginTop: 8 }}>
             <button type="button" className="btn" disabled={busy || reason.trim().length < 3} onClick={() => void act('grant_vip')}>Conceder VIP</button>
             <button type="button" className="btn" disabled={busy || reason.trim().length < 3 || !hasGrant} onClick={() => void act('revoke_vip')}>Revogar VIP manual</button>
             {suspended
@@ -207,23 +220,23 @@ function UserDetail({ id, hdr, onClose, onChanged }: { id: string; hdr: Hdr; onC
           </div>
         </div>
       )}
-      {msg && <p className="sv-info" role="status">{msg}</p>}
+      {msg && <p className="note info" role="status">{msg}</p>}
 
       <h3>Subscrições</h3>
-      {d.subscriptions.length === 0 ? <p className="hint">Sem subscrições.</p> : (
-        <ul className="sv-plain">{d.subscriptions.map((s) => <li key={s.paddle_subscription_id}>{s.status}{s.interval ? ` · ${s.interval === 'month' ? 'mensal' : 'anual'}` : ''} · até {fmt(s.current_period_end)}{s.cancel_at_period_end ? ' · cancelamento agendado' : ''}</li>)}</ul>
+      {d.subscriptions.length === 0 ? <p className="mut">Sem subscrições.</p> : (
+        <ul className="act-list">{d.subscriptions.map((s) => <li key={s.paddle_subscription_id}>{s.status}{s.interval ? ` · ${s.interval === 'month' ? 'mensal' : 'anual'}` : ''} · até {fmt(s.current_period_end)}{s.cancel_at_period_end ? ' · cancelamento agendado' : ''}</li>)}</ul>
       )}
       <h3>Concessões manuais</h3>
-      {d.grants.length === 0 ? <p className="hint">Nenhuma.</p> : (
-        <ul className="sv-plain">{d.grants.map((g) => <li key={g.id}>{fmt(g.created_at)} — {g.reason}{g.expires_at ? ` · até ${fmt(g.expires_at)}` : ''}{g.revoked_at ? ' · revogada' : ''}</li>)}</ul>
+      {d.grants.length === 0 ? <p className="mut">Nenhuma.</p> : (
+        <ul className="act-list">{d.grants.map((g) => <li key={g.id}>{fmt(g.created_at)} — {g.reason}{g.expires_at ? ` · até ${fmt(g.expires_at)}` : ''}{g.revoked_at ? ' · revogada' : ''}</li>)}</ul>
       )}
       <h3>Pagamentos</h3>
-      {d.transactions.length === 0 ? <p className="hint">Sem pagamentos.</p> : (
-        <ul className="sv-plain">{d.transactions.map((t) => <li key={t.paddle_transaction_id}>{fmt(t.occurred_at)} · {t.status} · {t.amount && t.currency_code ? money(Number(t.amount), t.currency_code) : '—'}</li>)}</ul>
+      {d.transactions.length === 0 ? <p className="mut">Sem pagamentos.</p> : (
+        <ul className="act-list">{d.transactions.map((t) => <li key={t.paddle_transaction_id}>{fmt(t.occurred_at)} · {t.status} · {t.amount && t.currency_code ? money(Number(t.amount), t.currency_code) : '—'}</li>)}</ul>
       )}
       <h3>Atividade</h3>
-      {d.activity.length === 0 ? <p className="hint">Sem registos.</p> : (
-        <ul className="sv-plain">{d.activity.map((a) => <li key={a.id}>{fmt(a.at)} · {ACTION_LABEL[a.action] ?? a.action}{a.detail?.reason ? ` — ${a.detail.reason}` : ''}</li>)}</ul>
+      {d.activity.length === 0 ? <p className="mut">Sem registos.</p> : (
+        <ul className="act-list">{d.activity.map((a) => <li key={a.id}>{fmt(a.at)} · {ACTION_LABEL[a.action] ?? a.action}{a.detail?.reason ? ` — ${a.detail.reason}` : ''}</li>)}</ul>
       )}
     </aside>
   );
@@ -240,18 +253,18 @@ function Activity({ hdr }: { hdr: Hdr }) {
       .catch(() => setErr('Não foi possível carregar a atividade.'));
   }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <p className="err">{err}</p>;
-  if (!items) return <p className="hint">A carregar…</p>;
+  if (!items) return <p className="mut">A carregar…</p>;
   return (
     <>
-      {items.length === 0 ? <p className="hint">Sem atividade administrativa registada.</p> : (
-        <table className="sv-table">
+      {items.length === 0 ? <p className="mut">Sem atividade administrativa registada.</p> : (
+        <div className="scroll-x panel-box"><table className="tbl-plain">
           <thead><tr><th>Quando</th><th>Operação</th><th>Motivo</th><th>Utilizador afetado</th></tr></thead>
           <tbody>{items.map((a) => (
             <tr key={a.id}><td>{fmt(a.at)}</td><td>{ACTION_LABEL[a.action] ?? a.action}</td><td>{a.detail?.reason ?? '—'}</td><td className="mono">{a.target_user_id?.slice(0, 8) ?? '—'}</td></tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
-      <div className="sv-actions">
+      <div className="acts" style={{ marginTop: 8 }}>
         <button type="button" className="btn" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Anterior</button>
         <button type="button" className="btn" disabled={!more} onClick={() => setPage((p) => p + 1)}>Seguinte</button>
       </div>

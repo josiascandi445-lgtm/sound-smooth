@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useEffect, useState } from 'react';
 import type { Player } from '../usePlayer';
 import type { Track } from '../types';
@@ -47,20 +48,20 @@ const sourceLabel: Record<Track['lyricsSource'], string> = {
   none: '',
 };
 
-function FontPicker({ fontId, onFont }: { fontId: string; onFont: (id: string) => void }) {
+export function FontPicker({ fontId, onFont }: { fontId: string; onFont: (id: string) => void }) {
   return (
     <div className="fontsel">
-      <label className="lbl" htmlFor="lyric-font">Fonte da legenda</label>
+      <label className="lbl" htmlFor="lyric-font">Tipografia da legenda</label>
       <select id="lyric-font" value={fontId} onChange={(e) => onFont(e.target.value)}>
         {LYRIC_FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
       </select>
       <div className="sample" aria-hidden="true">Sound Smooth · Aa Ça 123</div>
-      <small className="hint">Aplica-se à letra no ecrã e no vídeo exportado. As fontes (exceto Anton e Arial) são carregadas da internet quando escolhidas.</small>
+      <small className="hint">Aplica-se ao ecrã e ao vídeo. Exceto Anton e Arial, as fontes são carregadas da internet.</small>
     </div>
   );
 }
 
-export function LyricsPanel({ p, ent, fontId, onFont, onClose }: { p: Player; ent: Entitlements; fontId: string; onFont: (id: string) => void; onClose: () => void }) {
+export function LyricsPanel({ p, ent, onClose }: { p: Player; ent: Entitlements; onClose: () => void }) {
   const t = p.current;
   const [draft, setDraft] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -105,7 +106,6 @@ export function LyricsPanel({ p, ent, fontId, onFont, onClose }: { p: Player; en
       <aside className="panel">
         <header><h2>Letra</h2><button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button></header>
         <p className="hint">Carregue uma música primeiro.</p>
-        <FontPicker fontId={fontId} onFont={onFont} />
       </aside>
     );
   }
@@ -141,7 +141,6 @@ export function LyricsPanel({ p, ent, fontId, onFont, onClose }: { p: Player; en
       </header>
       <p className="hint">{status}</p>
       {t.synced && <QualityBadge lines={t.lyrics} />}
-      <FontPicker fontId={fontId} onFont={onFont} />
 
       {syncing ? (
         <div className="syncbox">
@@ -238,5 +237,18 @@ function WordEditor({ p, t }: { p: Player; t: Track }) {
       ))}
       <p className="hint">Tempos em segundos. Toque a música e use "= agora" na palavra que está a ser cantada.</p>
     </div>
+  );
+}
+
+/** Folha de estilo (smartphone): os mesmos controlos da sidebar do desktop. */
+export function StylePanel({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <aside className="panel" aria-label="Estilo">
+      <header>
+        <h2>Estilo</h2>
+        <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
+      </header>
+      {children}
+    </aside>
   );
 }

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { validateEmail, validateName, validatePassword } from '../../shared/accounts';
 import { AuthError, recoverPassword, signIn, signUp, updatePassword } from '../saas/auth';
 import { go, home } from '../saas/router';
+import { NIBack } from './NavIcons';
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 
@@ -63,13 +64,13 @@ export function AuthView({ mode: initial = 'login', next = '/conta', enabled, no
   const title = { login: 'Iniciar sessão', register: 'Criar conta', forgot: 'Recuperar palavra-passe', reset: 'Nova palavra-passe' }[mode];
 
   return (
-    <div className="sv sv-auth">
-      <button type="button" className="sv-back" onClick={home}>← Voltar ao Sound Smooth</button>
-      <main className="sv-card">
-        <img className="sv-logo" src="/logo-2.png" alt="Sound Smooth" />
+    <div className="auth">
+      <div className="auth-top"><button type="button" className="auth-back" onClick={home}><NIBack /> Voltar ao Sound Smooth</button></div>
+      <main className="auth-card">
+        <img className="auth-logo" src="/logo-2.png" alt="Sound Smooth" />
         <h1>{title}</h1>
-        {!enabled && <p className="err">As contas ainda não estão ativas neste ambiente. O Sound Smooth continua a funcionar sem conta.</p>}
-        {info && <p className="sv-info" role="status">{info}</p>}
+        {!enabled && <p className="note err">As contas ainda não estão ativas neste ambiente. O Sound Smooth continua a funcionar sem conta.</p>}
+        {info && <p className="note info" role="status">{info}</p>}
         <form onSubmit={submit} noValidate>
           {mode === 'register' && (
             <label>Nome<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required /></label>
@@ -82,12 +83,12 @@ export function AuthView({ mode: initial = 'login', next = '/conta', enabled, no
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={8} required />
             </label>
           )}
-          {error && <p className="err" role="alert">{error}</p>}
+          {error && <p className="note err" role="alert">{error}</p>}
           <button type="submit" className="btn primary wide big" disabled={busy || !enabled}>
             {busy ? 'Aguarde…' : { login: 'Entrar', register: 'Criar conta', forgot: 'Enviar link', reset: 'Guardar' }[mode]}
           </button>
         </form>
-        <div className="sv-links">
+        <div className="auth-links">
           {mode === 'login' && (<>
             <button type="button" onClick={() => switchTo('forgot')}>Esqueci a palavra-passe</button>
             <button type="button" onClick={() => switchTo('register')}>Criar conta</button>
@@ -95,7 +96,7 @@ export function AuthView({ mode: initial = 'login', next = '/conta', enabled, no
           {mode === 'register' && <button type="button" onClick={() => switchTo('login')}>Já tenho conta</button>}
           {mode === 'forgot' && <button type="button" onClick={() => switchTo('login')}>Voltar ao início de sessão</button>}
         </div>
-        <p className="hint">Não precisa de conta para usar o player e criar os seus vídeos.</p>
+        <p className="mut small-t">Não precisa de conta para usar o player e criar os seus vídeos.</p>
       </main>
     </div>
   );

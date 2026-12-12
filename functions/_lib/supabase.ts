@@ -15,12 +15,12 @@ export class Supabase {
   }
 
   /** Valida o JWT do utilizador junto do Supabase Auth (não confia no conteúdo do token). */
-  async getUser(accessToken: string): Promise<{ id: string; email: string | null; emailConfirmed: boolean } | null> {
+  async getUser(accessToken: string): Promise<{ id: string; email: string | null; name: string | null; emailConfirmed: boolean } | null> {
     const r = await this.fetchFn(`${this.base()}/auth/v1/user`, { headers: { apikey: this.env.SUPABASE_ANON_KEY!, authorization: `Bearer ${accessToken}` } });
     if (!r.ok) return null;
-    const u = (await r.json()) as { id?: string; email?: string; email_confirmed_at?: string | null; confirmed_at?: string | null };
+    const u = (await r.json()) as { id?: string; email?: string; user_metadata?: { name?: string }; email_confirmed_at?: string | null; confirmed_at?: string | null };
     if (!u.id) return null;
-    return { id: u.id, email: u.email ?? null, emailConfirmed: !!(u.email_confirmed_at || u.confirmed_at) };
+    return { id: u.id, email: u.email ?? null, name: typeof u.user_metadata?.name === 'string' ? u.user_metadata.name : null, emailConfirmed: !!(u.email_confirmed_at || u.confirmed_at) };
   }
 
   /** SELECT. `query` é a query string do PostgREST, já com valores codificados. */

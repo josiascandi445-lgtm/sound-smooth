@@ -75,3 +75,11 @@ values ('vip','month','sandbox','pro_...','pri_...','5.99', true),
 - Não há limitação de pedidos (rate limiting) nos endpoints; configure uma regra no Cloudflare.
 - Mudança de email, eliminação de conta e autenticação em dois passos não estão implementados.
 - Os projetos guardados (limites 3/30) ainda não existem; por isso não são anunciados na área de conta.
+
+## Interface (redesign) e diagnóstico
+
+- **Navegação**: barra lateral no desktop (Editor, Conteúdos, Conta, Administração só para admins); no telemóvel, barra inferior (Editor, Músicas, Letra, Estilo, Conta) com painéis em folha (bottom sheet) e mini-player. O editor fica sempre montado, por isso a música continua a tocar ao navegar.
+- **Conta** (`#/conta`, `/plano`, `/pagamentos`, `/definicoes`): estados *a carregar*, *pronto*, *degradado* (`/api/me` devolveu `degraded:'db_error'`), *erro de comunicação* (com «Tentar novamente»), *sessão expirada* e *perfil incompleto* (pede o nome via `PATCH /api/account/profile`).
+- **Planos**: só mostra o VIP Mensal; o VIP Anual continua inativo. Funcionalidades ainda inexistentes aparecem como «Em breve» (`shared/features.ts`).
+- **Diagnóstico**: `GET /api/status` devolve apenas booleanos (variáveis presentes, Auth acessível, tabelas legíveis, `migrationsApplied`). Nunca devolve valores de segredos. Se o perfil aparecer vazio, abra este endpoint: o mais provável é faltarem as migrações `0001` e `0002` ou a chave `sb_secret_…` estar a ser enviada em `Authorization` por uma versão antiga.
+- **Testes**: `npm test` (80 testes de backend/lógica) e, localmente, um harness Playwright com `/api` simulado (desktop 1440, tablet 820, telemóvel 390): sem scroll horizontal, navegação, estados da conta, gating do admin, folha do telemóvel.
