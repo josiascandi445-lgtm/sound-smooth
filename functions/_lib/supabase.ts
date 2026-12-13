@@ -5,7 +5,15 @@ export type VerifyResult = { status: 'ok'; user: VerifiedUser } | { status: 'inv
 
 /** Cliente mínimo sobre a API REST do Supabase (PostgREST + GoTrue). Sem SDK, sem dependências. */
 export class Supabase {
-  constructor(private env: Env, private fetchFn: typeof fetch = fetch) {}
+  private fetchFn: typeof fetch;
+  /**
+   * IMPORTANTE (Cloudflare Workers): `fetch` tem de ser chamado sem `this` de outro objeto, senão lança
+   * "TypeError: Illegal invocation". Por isso NUNCA se guarda o `fetch` como método da classe: envolve-se numa
+   * função que o chama de forma "solta". (Era a causa do erro `auth_unreachable` em produção.)
+   */
+  constructor(private env: Env, fetchImpl?: typeof fetch) {
+    this.fetchFn = (input, init) => (fetchImpl ?? fetch)(input, init);
+  }
 
   private base() { return this.env.SUPABASE_URL!.replace(/\/$/, ''); }
   /**
@@ -29,7 +37,7 @@ export class Supabase {
     try {
       const k = this.env.SUPABASE_ANON_KEY!;
       r = await this.fetchFn(`${this.base()}/auth/v1/user`, { headers: { apikey: k, authorization: `Bearer ${accessToken}` } });
-    } catch { return { status: 'unavailable', reason: 'auth_unreachable' }; }
+    } catch (e) { return { status: 'unavailable', reason: `auth_unreachable:${e instanceof Error ? e.name : 'erro'}` }; }
     if (r.ok) {
       const u = (await r.json().catch(() => ({}))) as { id?: string; email?: string; user_metadata?: { name?: string }; email_confirmed_at?: string | null; confirmed_at?: string | null };
       if (!u.id) return { status: 'unavailable', reason: 'auth_bad_response' };

@@ -42,7 +42,7 @@ export function QueuePanel({ p, ent, onAdd, onUpgrade, onClose }: { p: Player; e
             onSelect={setSel}
             onActivate={(i) => p.playIndex(i)}
             playing={p.playing}
-            items={p.tracks.map((t) => ({ id: t.id, title: t.title, subtitle: t.artist || 'Artista desconhecido', cover: t.cover, color: t.palette[0] ?? '#8b5cf6' }))}
+            items={p.tracks.map((t) => ({ id: t.id, title: t.title, subtitle: t.artist || 'Artista desconhecido', cover: t.cover, color: t.palette[0] ?? '#8B7CC7' }))}
           />
           <p className="hint">Setas ou arrastar para navegar · clique no cartão central (ou Enter) para reproduzir.</p>
         </>

@@ -34,7 +34,7 @@ export function Carousel({ items, active, onSelect, onActivate, playing, label }
       role="listbox"
       aria-label={label}
       tabIndex={0}
-      style={{ '--glow': cur?.color ?? '#8b5cf6' } as CSSProperties}
+      style={{ '--glow': cur?.color ?? '#8B7CC7' } as CSSProperties}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
         else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
@@ -62,7 +62,7 @@ export function Carousel({ items, active, onSelect, onActivate, playing, label }
             style={{ '--o': o, '--abs': Math.abs(o) } as CSSProperties}
             onClick={() => { if (drag.current?.moved) return; if (o === 0) onActivate(i); else onSelect(i); }}
           >
-            {it.cover ? <img src={it.cover} alt="" draggable={false} /> : <span className="cin-ph" style={{ background: `linear-gradient(135deg, ${it.color}, #0a0a10)` }}><img src="/logo.png" alt="" draggable={false} /></span>}
+            {it.cover ? <img src={it.cover} alt="" draggable={false} /> : <span className="cin-ph" style={{ background: `linear-gradient(135deg, ${it.color}, #0E0B1D)` }}><img src="/logo.png" alt="" draggable={false} /></span>}
             <span className="cin-cap"><b>{it.title}</b><small>{it.subtitle}</small></span>
           </button>
         ))}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Player } from '../usePlayer';
 import type { Entitlements, ExportQuality } from '../saas/plans';
 import { exportSupport, frameSize } from '../export/format';
+import { probeQuality, type QualityCaps } from '../export/codecs';
 import { IconClose } from './Icons';
 import type { LyricFont } from '../lib/fonts';
 import type { LyricEffect } from '../lib/effects';
@@ -34,6 +35,24 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, onClos
   const [notice, setNotice] = useState('');
   const [result, setResult] = useState<{ url: string; name: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // O que este aparelho realmente consegue codificar, por qualidade (null = a verificar). Não prometemos 1080p às cegas.
+  const [caps, setCaps] = useState<Record<number, QualityCaps> | null>(null);
+  const qualities = ent.exportQualities.join(',');
+  useEffect(() => {
+    if (!support.ok) return;
+    let alive = true;
+    setCaps(null);
+    void Promise.all(ent.exportQualities.map(async (q) => { const { w, h } = frameSize(layout, q); return [q, await probeQuality(w, h).catch(() => ({ avc: false, vp9: false }))] as const; }))
+      .then((rows) => { if (alive) setCaps(Object.fromEntries(rows)); });
+    return () => { alive = false; };
+  }, [layout, qualities]); // eslint-disable-line react-hooks/exhaustive-deps
+  const okQ = (q: ExportQuality) => !caps || caps[q]?.avc || caps[q]?.vp9;
+  // se a qualidade escolhida não é suportada, passa automaticamente à melhor suportada
+  useEffect(() => {
+    if (!caps || okQ(quality)) return;
+    const alt = [...ent.exportQualities].sort((a, b) => b - a).find((q) => okQ(q));
+    if (alt) setQuality(alt);
+  }, [caps]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setStart(0);
@@ -113,13 +132,19 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, onClos
         <span className="lbl">Qualidade (lado menor do vídeo)</span>
         <div className="opts">
           {ent.exportQualities.map((q) => (
-            <button key={q} type="button" className={`opt ${quality === q ? 'on' : ''}`} disabled={status === 'running'} onClick={() => setQuality(q)}>
+            <button key={q} type="button" className={`opt ${quality === q ? 'on' : ''}`} disabled={status === 'running' || !okQ(q)} onClick={() => setQuality(q)}>
               <b>{q}p</b>
-              <small>{dims(q)} · {q === 720 ? 'mais rápido' : 'Full HD, ficheiro maior'}</small>
+              <small>
+                {dims(q)} · {!caps ? 'a verificar o aparelho…' : !okQ(q) ? 'não suportado neste aparelho' : !caps[q].avc ? 'VP9 (H.264 indisponível)' : q === 720 ? 'mais rápido' : 'Full HD, ficheiro maior'}
+              </small>
             </button>
           ))}
         </div>
       </div>
+
+      {caps && ent.exportQualities.some((q) => !okQ(q)) && (
+        <p className="hint">Este aparelho não consegue exportar em {ent.exportQualities.filter((q) => !okQ(q)).map((q) => `${q}p`).join(' / ')}. Use {[...ent.exportQualities].filter(okQ).map((q) => `${q}p`).join(' ou ') || 'outro browser (Chrome ou Edge recentes)'}.</p>
+      )}
 
       <div className="opts">
         <label className="field">
@@ -152,7 +177,7 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, onClos
           <button type="button" className="btn wide" onClick={() => abort.current?.abort()}>Cancelar</button>
         </>
       ) : (
-        <button type="button" className="btn primary wide" disabled={!support.ok || invalid} onClick={run}>Exportar MP4</button>
+        <button type="button" className="btn primary wide" disabled={!support.ok || invalid || !caps || !okQ(quality)} onClick={run}>Exportar MP4</button>
       )}
 
       {notice && status !== 'error' && <p className="hint">{notice}</p>}

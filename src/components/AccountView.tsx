@@ -28,6 +28,20 @@ const priceLabel = (amount: string | null | undefined, cur: string | null | unde
   try { return n.toLocaleString('pt-PT', { style: 'currency', currency: cur ?? 'USD' }); } catch { return `${amount} ${cur ?? 'USD'}`; }
 };
 
+/** traduz o código técnico de /api/me para uma causa percetível (sem expor segredos) */
+function explain(code: string | null): string {
+  if (!code) return 'Não foi possível confirmar a sessão com o servidor.';
+  if (code === 'sem_rede') return 'Sem ligação ao servidor do Sound Smooth (rede ou servidor indisponível).';
+  if (code.startsWith('auth_unreachable')) return 'O servidor do Sound Smooth não conseguiu contactar o serviço de autenticação (Supabase).';
+  if (code === 'server_api_key_rejected') return 'Configuração do servidor: a chave do Supabase foi recusada.';
+  if (code.startsWith('auth_http_')) return 'O serviço de autenticação (Supabase) está indisponível ou limitou os pedidos. Tente novamente dentro de instantes.';
+  if (code.startsWith('token_recusado')) return 'O servidor recusou a sessão acabada de criar.';
+  if (code === 'email_not_confirmed') return 'O email desta conta ainda não foi confirmado.';
+  if (code === 'refresh_indisponivel') return 'Não foi possível renovar a sessão agora.';
+  if (code.startsWith('http_')) return 'O servidor do Sound Smooth respondeu com um erro interno.';
+  return 'Não foi possível confirmar a sessão com o servidor.';
+}
+
 const TABS: { route: Route; label: string }[] = [
   { route: '/conta', label: 'Visão geral' }, { route: '/conta/plano', label: 'Plano' },
   { route: '/conta/pagamentos', label: 'Pagamentos' }, { route: '/conta/definicoes', label: 'Definições' },
@@ -67,7 +81,7 @@ export function AccountView({ route, session, identity, accessToken, onChanged, 
       {loading && <Banner kind="info" icon={<NIClock />}>A carregar os dados da conta…</Banner>}
       {session.state === 'error' && (
         <Banner kind="err" icon={<NIAlert />} action={<button type="button" className="btn small" onClick={onChanged}>Tentar novamente</button>}>
-          Não foi possível confirmar a sessão com o servidor. A sua sessão foi mantida e os dados abaixo podem estar incompletos.{session.errorCode ? ` (código: ${session.errorCode})` : ''}
+          {explain(session.errorCode)} A sua sessão foi mantida e os dados abaixo podem estar incompletos.{session.errorCode ? ` (código: ${session.errorCode})` : ''}
         </Banner>
       )}
       {session.state === 'degraded' && (

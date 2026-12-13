@@ -5,6 +5,7 @@ import { createScene } from './renderer';
 import { FPS, frameSize, exportSupport } from './format';
 import type { LyricEffect } from '../lib/effects';
 import { ensureFont, fontStack, type LyricFont } from '../lib/fonts';
+import { videoConfigs, type KindConfig } from './codecs';
 import { audioConfigSupported, newAudioData, newAudioEncoder, type AudioEncCfg } from './webcodecs';
 
 export interface ExportOptions {
@@ -33,37 +34,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => rej(new Error('Falha ao carregar imagem'));
     img.src = src;
   });
-}
-
-/**
- * Lista de configurações H.264 que o aparelho declara suportar, da melhor para a mais conservadora.
- * Alguns telemóveis aceitam a configuração mas falham ao codificar; por isso a exportação tenta a seguinte.
- */
-async function videoConfigs(w: number, h: number, bitrate: number): Promise<VideoEncoderConfig[]> {
-  const mbs = Math.ceil(w / 16) * Math.ceil(h / 16);
-  const level = mbs <= 3600 ? '1f' : mbs <= 8192 ? '28' : '33';
-  const out: VideoEncoderConfig[] = [];
-  for (const hw of ['no-preference', 'prefer-software'] as const) {
-    for (const profile of ['4200', '4d00', '6400']) {
-      for (const lat of ['quality', 'realtime'] as const) {
-        const cfg: VideoEncoderConfig = {
-          codec: `avc1.${profile}${level}`,
-          width: w,
-          height: h,
-          bitrate,
-          framerate: FPS,
-          latencyMode: lat,
-          hardwareAcceleration: hw,
-          avc: { format: 'avc' },
-        };
-        try {
-          if ((await VideoEncoder.isConfigSupported(cfg)).supported) out.push(cfg);
-        } catch { /* ignora */ }
-      }
-    }
-  }
-  if (!out.length) throw new Error(`Este aparelho não consegue codificar H.264 em ${w}×${h}. Tente a qualidade 720.`);
-  return out;
 }
 
 /** Intensidade (0..1) por frame a partir dos graves do áudio, para animar o fundo como no reprodutor. */
@@ -121,6 +91,10 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
 
   const bitrate = Math.round(w * h * FPS * 0.15);
   const vcfgs = await videoConfigs(w, h, bitrate);
+  if (!vcfgs.length) throw new Error(`Este aparelho não consegue codificar vídeo em ${w}×${h} (nem H.264 nem VP9). Escolha uma qualidade inferior.`);
+  if (vcfgs[0].kind === 'vp9') {
+    o.onNotice?.(`Este aparelho não codifica H.264 em ${w}×${h}; o vídeo foi gerado em VP9 dentro de um MP4. Toca no Chrome, no Android e no VLC; alguns programas e redes sociais podem não o aceitar.`);
+  }
   // AAC é o ideal (compatível com tudo). Alguns telemóveis só codificam Opus: usa-se como alternativa.
   let acfg: AudioEncCfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, bitrate: 160_000 };
   let audioCodec: 'aac' | 'opus' = 'aac';
@@ -161,10 +135,11 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
   let wake: { release(): Promise<void> } | null = null;
   try { wake = (await (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen')) ?? null; } catch { /* não suportado */ }
 
-  const attempt = async (vcfg: VideoEncoderConfig): Promise<Blob> => {
+  const attempt = async (kc: KindConfig): Promise<Blob> => {
+  const vcfg = kc.cfg;
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
-    video: { codec: 'avc', width: w, height: h },
+    video: { codec: kc.kind, width: w, height: h },
     audio: { codec: audioCodec, numberOfChannels: 2, sampleRate: sr },
     fastStart: 'in-memory',
   });
@@ -244,6 +219,7 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
       if ((e as Error).name === 'AbortError' || o.signal.aborted) throw e;
       last = e;
       o.onProgress(0, 'A tentar outro modo de codificação…');
+      if (vcfgs[i + 1]?.kind === 'vp9' && vcfgs[i].kind === 'avc') o.onNotice?.('O H.264 falhou neste aparelho; a tentar VP9 dentro de um MP4 (toca no Chrome, Android e VLC).');
     }
   }
   const why = last instanceof Error ? `${last.name}: ${last.message}` : String(last);

@@ -184,6 +184,10 @@ export async function signOut(): Promise<void> {
 export async function recoverPassword(email: string): Promise<void> {
   await call(`/recover?redirect_to=${encodeURIComponent(redirect())}`, { body: { email } });
 }
+/** reenvia o email de confirmação de registo */
+export async function resendConfirmation(email: string): Promise<void> {
+  await call(`/resend?redirect_to=${encodeURIComponent(redirect())}`, { body: { type: 'signup', email } });
+}
 export async function updatePassword(password: string): Promise<void> {
   const s = state.session;
   if (!s) throw new AuthError('auth_required', 'A sessão expirou. Peça um novo link.');

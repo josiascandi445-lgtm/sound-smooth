@@ -103,3 +103,13 @@ Se o problema persistir na sua instalação, o ecrã da conta mostra o código t
 
 - Página inicial editorial (estado vazio do editor), histórico local de músicas (só metadados + miniatura, no navegador), navegação inferior flutuante no telemóvel.
 - **Vista cinema (VIP)**: carrossel animado na lista de Músicas, permissão `premiumCarousel` validada pelo backend (`/api/me` → `entitlements.features`). No FREE aparece bloqueada e leva ao plano.
+
+## Causa do `auth_unreachable` (corrigida)
+
+`functions/_lib/supabase.ts` guardava o `fetch` num campo da classe e chamava `this.fetchFn(...)`. No Cloudflare Workers, chamar `fetch` com outro `this` lança `TypeError: Illegal invocation`; o `catch` convertia isso em `auth_unreachable`. Os testes antigos não apanhavam o problema porque o `fetch` simulado não verificava o `this`. Agora o `fetch` é envolvido numa função solta e `tests/workersFetch.test.ts` reproduz a regra do Workers (o teste falha com o código antigo). O código técnico passa a incluir o tipo do erro (`auth_unreachable:TypeError`), nunca valores de configuração.
+
+## Exportação MP4: compatibilidade
+
+- Antes de exportar, o painel sonda o aparelho (`src/export/codecs.ts`, `VideoEncoder.isConfigSupported`) para cada qualidade. Uma qualidade não suportada fica desativada com a explicação, e a seleção passa para a melhor suportada. Não se promete 1080p sem o aparelho o suportar.
+- Ordem de tentativa: H.264 (hardware e software, vários perfis) → VP9 dentro do MP4 (codificador por software, presente na maioria dos Chrome/Android). Se for usado VP9 ou áudio Opus, o utilizador é avisado das limitações de compatibilidade.
+- O vídeo é sempre gerado localmente (WebCodecs); nada é enviado para servidores. O `MediaRecorder` não é usado: grava em tempo real, sem controlo de resolução/bitrate, e o WebCodecs dá resultados mais fiáveis.
