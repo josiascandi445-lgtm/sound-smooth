@@ -23,8 +23,8 @@ export const FEATURE_CATALOG: FeatureInfo[] = [
   { id: 'export', label: 'Exportação MP4 até 1080p, sem marca de água', plan: 'free', status: 'available' },
   { id: 'word-editor', label: 'Editor palavra a palavra (início e fim de cada palavra)', plan: 'vip', status: 'available', entitlement: 'wordEditor' },
   { id: 'cinema', label: 'Vista cinema: carrossel animado das suas músicas', plan: 'vip', status: 'available', entitlement: 'premiumCarousel' },
-  { id: 'typography', label: 'Tipografia avançada', plan: 'vip', status: 'soon', entitlement: 'typographyAdvanced' },
-  { id: 'effects', label: 'Efeitos e animações exclusivos', plan: 'vip', status: 'soon', entitlement: 'effectsPremium' },
-  { id: 'presets', label: 'Presets personalizados', plan: 'vip', status: 'soon', entitlement: 'presets' },
-  { id: 'premium-layouts', label: 'Layouts premium', plan: 'vip', status: 'soon', entitlement: 'premiumLayouts' },
+  { id: 'typography', label: 'Tipografia avançada: tamanho, espaçamento, altura da linha e maiúsculas', plan: 'vip', status: 'available', entitlement: 'typographyAdvanced' },
+  { id: 'effects', label: 'Efeitos exclusivos da legenda: Onda, Pulso e Revelar', plan: 'vip', status: 'available', entitlement: 'effectsPremium' },
+  { id: 'presets', label: 'Presets personalizados (guardados na conta)', plan: 'vip', status: 'available', entitlement: 'presets' },
+  { id: 'premium-layouts', label: 'Layouts premium: 03 vertical (9:16) e 04 Palco (16:9)', plan: 'vip', status: 'available', entitlement: 'premiumLayouts' },
 ];

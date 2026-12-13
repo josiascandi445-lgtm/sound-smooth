@@ -108,7 +108,7 @@ button:disabled { opacity: .4; cursor: default; }
   mask-image: linear-gradient(transparent 0, #000 12%, #000 80%, transparent 100%); }
 .lyr-track { position: absolute; left: 0; right: 0; top: 0; transition: transform .7s cubic-bezier(.22, .8, .2, 1); will-change: transform; }
 .lyr-track.instant { transition: none; }
-.line { position: relative; font-family: var(--lyric-font); font-weight: 400; letter-spacing: .01em; line-height: 1.2; padding: .32em 0; cursor: pointer;
+.line { position: relative; font-family: var(--lyric-font); font-weight: 400; letter-spacing: calc(.01em + var(--ty-ls, 0em)); line-height: var(--ty-lh, 1.2); text-transform: var(--ty-tt, none); padding: .32em 0; cursor: pointer;
   opacity: var(--o); filter: blur(var(--b)); transform-origin: left center; transform: scale(.94);
   transition: opacity .6s ease, filter .6s ease, color .6s ease, transform .6s cubic-bezier(.22, .8, .2, 1); }
 .line.active { transform: scale(1); }
@@ -144,7 +144,7 @@ button:disabled { opacity: .4; cursor: default; }
 .l1-meta strong { font-size: 3.4cqw; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .l1-meta span { font-size: 3cqw; color: rgba(255, 190, 200, .8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .l1-lyrics { position: absolute; left: 5.5cqw; right: 5.5cqw; top: 20cqw; bottom: 22cqw; }
-.l1 .line { font-size: 6.2cqw; color: #ffc9d3; }
+.l1 .line { font-size: calc(6.2cqw * var(--ty-size, 1)); color: #ffc9d3; }
 .l1 .line.active { color: #fff; }
 .l1 .ctrl-wrap { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 7cqw 6cqw 3.5cqw; background: linear-gradient(transparent, rgba(60, 0, 8, .55)); }
 .l1 .controls { grid-template-columns: 1fr auto; grid-template-areas: 'seek seek' 'transport vol'; }
@@ -171,7 +171,7 @@ button:disabled { opacity: .4; cursor: default; }
 .l2 .vol input { width: 12cqw; }
 .l2-right { position: relative; z-index: 2; }
 .l2 .lyr { left: 2cqw; right: 4cqw; }
-.l2 .line { font-size: 3.9cqw; color: #fff; }
+.l2 .line { font-size: calc(3.9cqw * var(--ty-size, 1)); color: #fff; }
 .l2 .lyr-empty { font-size: 2.2cqw; }
 .l2 .lyr-static { font-size: 2.6cqw; }
 
@@ -219,3 +219,50 @@ button:disabled { opacity: .4; cursor: default; }
 :root[data-fx="fluid"] .w { transition: none;
   background: linear-gradient(90deg, var(--hi) calc(var(--wp) * (100% + .9em) - .9em), var(--lo) calc(var(--wp) * (100% + .9em)));
   -webkit-background-clip: text; background-clip: text; }
+
+/* Efeitos exclusivos VIP: o movimento vem de variáveis por palavra (shared/style.ts), iguais às do canvas da exportação */
+:root[data-fx="wave"] .w, :root[data-fx="pulse"] .w, :root[data-fx="reveal"] .w {
+  transition: none; will-change: transform;
+  transform: translateY(calc(var(--dy, 0) * 1em)) scale(var(--sc, 1));
+  opacity: var(--al, 1);
+  filter: drop-shadow(0 0 .28em rgba(255, 255, 255, var(--gl, 0))); }
+
+/* ---------- LAYOUT 03 (VIP) — vertical 9:16 ---------- */
+.bg-v2.bg-plain .bg-shade { background: radial-gradient(120% 90% at 50% 40%, transparent 45%, rgba(0,0,0,.5) 100%); }
+.l3, .l4 { --hi: #fff; --lo: rgba(255, 255, 255, .55); }
+.l3 .line, .l4 .line { color: #fff; text-align: center; transform-origin: center; }
+.l3-head { position: absolute; z-index: 2; top: 8cqw; left: 0; right: 0; display: grid; justify-items: center; gap: 1.5cqw; padding: 0 8cqw; }
+.l3-cover { width: 36cqw; height: 36cqw; border-radius: 2cqw; object-fit: cover; box-shadow: 0 1.4cqw 4cqw rgba(0,0,0,.5); }
+.l3-meta { display: grid; justify-items: center; line-height: 1.25; max-width: 100%; }
+.l3-meta strong { font-size: 4.8cqw; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l3-meta span { font-size: 3.8cqw; color: rgba(255,255,255,.6); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l3-lyrics { position: absolute; z-index: 2; left: 8cqw; right: 8cqw; top: 58cqw; bottom: 24cqw; }
+.l3 .line { font-size: calc(6.4cqw * var(--ty-size, 1)); }
+.l3 .ctrl-wrap { position: absolute; z-index: 2; left: 8cqw; right: 8cqw; bottom: 2cqw; }
+.l3 .controls { gap: 1cqw; }
+.l3 .seek { font-size: max(10px, 2.4cqw); }
+.l3 .transport { gap: 5cqw; }
+.l3 .transport button { font-size: 6cqw; }
+.l3 .transport button.play { font-size: 8.4cqw; }
+.l3 .vol button { font-size: 4cqw; }
+.l3 .vol input { width: 26cqw; }
+.l3 .lyr-empty { font-size: 4cqw; text-align: center; }
+
+/* ---------- LAYOUT 04 (VIP) — "Palco" 16:9 ---------- */
+.l4-head { position: absolute; z-index: 2; top: 4cqw; left: 5cqw; right: 5cqw; display: flex; align-items: center; gap: 2cqw; }
+.l4-cover { width: 9cqw; height: 9cqw; border-radius: 1.2cqw; object-fit: cover; box-shadow: 0 .5cqw 1.6cqw rgba(0,0,0,.4); }
+.l4-meta { display: grid; min-width: 0; line-height: 1.3; }
+.l4-meta strong { font-size: 2.6cqw; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l4-meta span { font-size: 2.1cqw; color: rgba(255,255,255,.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l4-lyrics { position: absolute; z-index: 2; left: 8cqw; right: 8cqw; top: 14cqw; bottom: 16cqw; }
+.l4 .line { font-size: calc(4.2cqw * var(--ty-size, 1)); }
+.l4 .ctrl-wrap { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 5cqw 6cqw 2.4cqw; background: linear-gradient(transparent, rgba(0,0,0,.5)); }
+.l4 .controls { grid-template-columns: 1fr auto; grid-template-areas: 'seek seek' 'transport vol'; gap: 1cqw; }
+.l4 .seek { grid-area: seek; font-size: max(9px, 1.3cqw); gap: 1.2cqw; }
+.l4 .transport { grid-area: transport; justify-content: flex-start; gap: 2.4cqw; }
+.l4 .transport button { font-size: 2.6cqw; }
+.l4 .transport button.play { font-size: 3.6cqw; }
+.l4 .vol { grid-area: vol; }
+.l4 .vol button { font-size: 1.8cqw; }
+.l4 .vol input { width: 12cqw; }
+.l4 .lyr-empty { font-size: 2.2cqw; text-align: center; }

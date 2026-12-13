@@ -2,6 +2,8 @@ import { CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState }
 import type { LyricLine } from '../types';
 import { activeIndex } from '../lib/lrc';
 import { wordProgress, wordsFor } from '../lib/wordSync';
+import { isPremiumEffect, wordFx } from '../../shared/style';
+import { useEffectId } from '../lib/styleContext';
 
 interface Props {
   lines: LyricLine[];
@@ -18,14 +20,21 @@ interface Props {
 
 function Words({ line, t }: { line: LyricLine; t: number }) {
   const words = wordsFor(line);
+  const effect = useEffectId();
+  const prem = isPremiumEffect(effect);
   if (!words) return <>{line.text}</>;
   return (
     <>
       {words.map((w, i) => {
         const p = wordProgress(w, t);
+        const st: Record<string, number> = { '--wp': p };
+        if (prem) {
+          const fx = wordFx(effect, p);
+          st['--dy'] = fx.dy; st['--sc'] = fx.scale; st['--gl'] = fx.glow; st['--al'] = fx.alpha;
+        }
         return (
           <Fragment key={i}>
-            <span className={`w ${p > 0 && p < 1 ? 'sing' : ''}`} style={{ '--wp': p } as CSSProperties}>{w.text}</span>
+            <span className={`w ${p > 0 && p < 1 ? 'sing' : ''}`} style={st as CSSProperties}>{w.text}</span>
             {i < words.length - 1 ? ' ' : ''}
           </Fragment>
         );

@@ -113,3 +113,25 @@ Se o problema persistir na sua instalação, o ecrã da conta mostra o código t
 - Antes de exportar, o painel sonda o aparelho (`src/export/codecs.ts`, `VideoEncoder.isConfigSupported`) para cada qualidade. Uma qualidade não suportada fica desativada com a explicação, e a seleção passa para a melhor suportada. Não se promete 1080p sem o aparelho o suportar.
 - Ordem de tentativa: H.264 (hardware e software, vários perfis) → VP9 dentro do MP4 (codificador por software, presente na maioria dos Chrome/Android). Se for usado VP9 ou áudio Opus, o utilizador é avisado das limitações de compatibilidade.
 - O vídeo é sempre gerado localmente (WebCodecs); nada é enviado para servidores. O `MediaRecorder` não é usado: grava em tempo real, sem controlo de resolução/bitrate, e o WebCodecs dá resultados mais fiáveis.
+
+## Funcionalidades VIP de estilo (tipografia, efeitos, layouts, presets)
+
+Todas dependem de permissões do backend (`shared/entitlements.ts`): `typographyAdvanced`, `effectsPremium`, `premiumLayouts`, `presets`.
+
+| Funcionalidade | O que existe | Onde |
+|---|---|---|
+| Tipografia avançada | tamanho 70–140 %, espaçamento −0,02…0,12 em, altura da linha 100–180 %, maiúsculas | `shared/style.ts` (`Typo`), CSS `--ty-*`, `renderer.ts` |
+| Efeitos exclusivos | Onda, Pulso, Revelar (além de Normal/Soft/Fluid) | `wordFx()` em `shared/style.ts`, usada pelo CSS (variáveis por palavra) e pelo canvas |
+| Layouts premium | 03 vertical 9:16 (720×1280 / 1080×1920) e 04 "Palco" 16:9 | `Layouts.tsx`, `styles.css`, `renderer.ts`, `format.ts` |
+| Presets | 4 incluídos + até 12 próprios (nome ≤ 30), guardados no browser e na conta | `Panels.tsx` (`PresetsPanel`), `shared/style.ts` |
+
+**Valores por omissão** = comportamento anterior (tipografia 100 % / 0 / 120 % / sem maiúsculas; efeito Soft; Layout 01).
+
+**Autoridade no backend.** `GET/PUT /api/account/preferences` carrega a conta real (`loadAccount`) e aplica `prefsForRead`/`prefsForWrite`:
+- quem não tem a permissão não grava layouts 03/04, efeitos premium, tipografia nem presets (os já guardados mantêm-se, para o caso de voltar a subscrever) e não os recebe na leitura;
+- na interface, `restrictStyle()` faz os valores não permitidos caírem para o comportamento base e os botões bloqueados levam a `/conta/plano`.
+- Limitação: a renderização e a exportação MP4 são locais, por isso o bloqueio na interface é uma restrição de utilização e não uma proteção criptográfica; o que o servidor garante é o que fica guardado na conta.
+
+**Paridade player ↔ vídeo.** O mesmo `wordFx()` alimenta o DOM e o canvas; `tests/style.test.ts` cobre os limites, os efeitos, os presets e as regras de leitura/escrita; as capturas lado a lado (DOM/canvas) foram verificadas no Chromium.
+
+**Não testado:** exportação MP4 real dos layouts 03/04 num aparelho (o canvas foi desenhado e verificado, a codificação WebCodecs não); build real (`npm run build`).

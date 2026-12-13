@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { FORMAT_LABEL } from '../lib/audioFormats';
-import { LYRIC_EFFECTS, type LyricEffect } from '../lib/effects';
+import { LYRIC_EFFECTS, PREMIUM_LYRIC_EFFECTS, type LyricEffect } from '../lib/effects';
+import { DEFAULT_TYPO, TYPO_LIMITS, isDefaultTypo, type LayoutId, type StyleFeatures, type StylePreset, type Typo } from '../../shared/style';
 import type { Route } from '../saas/router';
 import { isAccountRoute } from '../saas/router';
 import type { Player } from '../usePlayer';
@@ -21,25 +22,73 @@ export function Avatar({ name, email, size = 36 }: { name: string | null | undef
 }
 
 export interface EditorState {
-  layout: 1 | 2;
-  setLayout: (l: 1 | 2) => void;
+  layout: LayoutId;
+  setLayout: (l: LayoutId) => void;
   effect: LyricEffect;
   setEffect: (e: LyricEffect) => void;
   bgMode: 'cover' | 'red';
   setBgMode: (m: 'cover' | 'red') => void;
   fontId: string;
   setFont: (id: string) => void;
+  typo: Typo;
+  setTypo: (t: Typo) => void;
+  /** permissões VIP vindas do backend (/api/me) */
+  features: StyleFeatures;
+  presets: StylePreset[];
+  /** abre a página do plano VIP */
+  onUpgrade: () => void;
+  /** abre o painel de presets */
+  openPresets: () => void;
+}
+
+const Vip = () => <i className="vipb">VIP</i>;
+
+function TypoControls({ ed }: { ed: EditorState }) {
+  const L = TYPO_LIMITS;
+  const t = ed.typo;
+  const slider = (label: string, key: 'size' | 'spacing' | 'lineHeight', unit: string, show: (v: number) => string) => (
+    <label className="rng">
+      <span>{label}<b>{show(t[key])}{unit}</b></span>
+      <input type="range" min={L[key].min} max={L[key].max} step={L[key].step} value={t[key]} aria-label={label}
+        onChange={(e) => ed.setTypo({ ...t, [key]: Number(e.target.value) })} />
+    </label>
+  );
+  return (
+    <div className="ctl-row typo">
+      <span className="ctl-lbl">Tipografia avançada <Vip /></span>
+      {ed.features.typographyAdvanced ? (
+        <>
+          {slider('Tamanho', 'size', '%', (v) => String(v))}
+          {slider('Espaçamento', 'spacing', '', (v) => (v / 100).toFixed(2) + ' em')}
+          {slider('Altura da linha', 'lineHeight', '%', (v) => String(v))}
+          <label className="chk"><input type="checkbox" checked={t.upper} onChange={(e) => ed.setTypo({ ...t, upper: e.target.checked })} /> Maiúsculas</label>
+          {!isDefaultTypo(t) && <button type="button" className="btn" onClick={() => ed.setTypo(DEFAULT_TYPO)}>Repor tipografia</button>}
+        </>
+      ) : (
+        <button type="button" className="lockrow" onClick={ed.onUpgrade}>Tamanho, espaçamento, altura da linha e maiúsculas. Disponível no VIP.</button>
+      )}
+    </div>
+  );
 }
 
 /** Controlos de estilo do editor — iguais na sidebar (desktop) e na folha inferior (mobile). */
 export function StyleControls({ ed }: { ed: EditorState }) {
+  const f = ed.features;
+  const lay = (n: LayoutId, vip: boolean) => {
+    const locked = vip && !f.premiumLayouts;
+    return (
+      <button key={n} type="button" className={`${ed.layout === n ? 'on' : ''} ${locked ? 'lk' : ''}`} aria-pressed={ed.layout === n}
+        title={locked ? 'Layout premium (VIP)' : undefined} onClick={() => (locked ? ed.onUpgrade() : ed.setLayout(n))}>
+        {String(n).padStart(2, '0')}{locked && <i className="vipb">VIP</i>}
+      </button>
+    );
+  };
   return (
     <div className="ctl">
       <div className="ctl-row">
         <span className="ctl-lbl">Layout</span>
         <div className="seg" role="group" aria-label="Layout">
-          <button type="button" className={ed.layout === 1 ? 'on' : ''} aria-pressed={ed.layout === 1} onClick={() => ed.setLayout(1)}>01</button>
-          <button type="button" className={ed.layout === 2 ? 'on' : ''} aria-pressed={ed.layout === 2} onClick={() => ed.setLayout(2)}>02</button>
+          {lay(1, false)}{lay(2, false)}{lay(3, true)}{lay(4, true)}
         </div>
       </div>
       <div className="ctl-row">
@@ -48,6 +97,17 @@ export function StyleControls({ ed }: { ed: EditorState }) {
           {LYRIC_EFFECTS.map((e) => (
             <button key={e.id} type="button" title={e.hint} className={ed.effect === e.id ? 'on' : ''} aria-pressed={ed.effect === e.id} onClick={() => ed.setEffect(e.id)}>{e.label}</button>
           ))}
+        </div>
+        <div className="seg" role="group" aria-label="Efeitos exclusivos">
+          {PREMIUM_LYRIC_EFFECTS.map((e) => {
+            const locked = !f.effectsPremium;
+            return (
+              <button key={e.id} type="button" title={locked ? `${e.hint} (VIP)` : e.hint} className={`${ed.effect === e.id ? 'on' : ''} ${locked ? 'lk' : ''}`} aria-pressed={ed.effect === e.id}
+                onClick={() => (locked ? ed.onUpgrade() : ed.setEffect(e.id))}>
+                {e.label}{locked && <i className="vipb">VIP</i>}
+              </button>
+            );
+          })}
         </div>
       </div>
       <div className="ctl-row">
@@ -58,6 +118,11 @@ export function StyleControls({ ed }: { ed: EditorState }) {
         </div>
       </div>
       <FontPicker fontId={ed.fontId} onFont={ed.setFont} />
+      <TypoControls ed={ed} />
+      <div className="ctl-row">
+        <span className="ctl-lbl">Presets <Vip /></span>
+        <button type="button" className="btn wide" onClick={ed.openPresets}>Abrir presets</button>
+      </div>
     </div>
   );
 }
@@ -71,7 +136,7 @@ function NavItem({ icon, label, active, onClick, badge, disabled }: NavItemProps
   );
 }
 
-export type Panel = null | 'queue' | 'lyrics' | 'export' | 'style' | 'history';
+export type Panel = null | 'queue' | 'lyrics' | 'export' | 'style' | 'history' | 'presets';
 
 export interface SideProps {
   route: Route;

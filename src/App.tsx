@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayer } from './usePlayer';
 import { ACCEPT, FORMAT_LABEL } from './lib/audioFormats';
 import { DEFAULT_PALETTE } from './lib/palette';
-import { Layout1, Layout2 } from './components/Layouts';
+import { Layout1, Layout2, Layout3, Layout4 } from './components/Layouts';
 import { loadHistory, clearHistory, recordTrack, type HistoryItem } from './lib/history';
 import { Home } from './components/Home';
-import { HistoryPanel, LyricsPanel, QueuePanel, StylePanel } from './components/Panels';
+import { HistoryPanel, LyricsPanel, PresetsPanel, QueuePanel, StylePanel } from './components/Panels';
 import { ExportPanel } from './components/ExportPanel';
-import { loadSavedEffect, saveEffect, type LyricEffect } from './lib/effects';
+import { loadSavedEffect, loadSavedTypo, saveEffect, saveTypo, type LyricEffect } from './lib/effects';
+import { loadSavedPresets, savePresetsLocal } from './lib/presets';
+import { EffectContext } from './lib/styleContext';
+import { restrictStyle, type LayoutId, type StylePreset, type Typo } from '../shared/style';
 import { LYRIC_FONTS, ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
 import { useSession } from './saas/session';
 import { bootResult, initAuth, signOut, useAuth } from './saas/auth';
@@ -24,7 +27,7 @@ const RED_PALETTE = ['#d9001c', '#8c0010', '#ff3552', '#3a4fb5'];
 export default function App() {
   const [notices, setNotices] = useState<string[]>([]);
   const p = usePlayer((m) => setNotices((n) => [...n, m].slice(-4)));
-  const [layout, setLayout] = useState<1 | 2>(1);
+  const [layout, setLayout] = useState<LayoutId>(1);
   const [bgMode, setBgMode] = useState<'cover' | 'red'>('cover');
   const [panel, setPanel] = useState<Panel>(null);
   const auth = useAuth();
@@ -41,7 +44,20 @@ export default function App() {
     void ensureFont(lyricFont);
   }, [lyricFont]);
   const [effect, setEffect] = useState<LyricEffect>(loadSavedEffect);
-  useEffect(() => { document.documentElement.dataset.fx = effect; }, [effect]);
+  const [typo, setTypoState] = useState<Typo>(loadSavedTypo);
+  const [presets, setPresets] = useState<StylePreset[]>(loadSavedPresets);
+  const setTypo = (t: Typo) => { setTypoState(t); saveTypo(t); };
+  // valores efetivos: o que o plano (vindo do backend) não permite cai para o comportamento base
+  const features = session.entitlements.features;
+  const eff = restrictStyle({ layout, effect, typo }, features);
+  useEffect(() => { document.documentElement.dataset.fx = eff.effect; }, [eff.effect]);
+  useEffect(() => {
+    const st = document.documentElement.style;
+    st.setProperty('--ty-size', String(eff.typo.size / 100));
+    st.setProperty('--ty-ls', `${eff.typo.spacing / 100}em`);
+    st.setProperty('--ty-lh', String(eff.typo.lineHeight / 100));
+    st.setProperty('--ty-tt', eff.typo.upper ? 'uppercase' : 'none');
+  }, [eff.typo.size, eff.typo.spacing, eff.typo.lineHeight, eff.typo.upper]);
   const chooseEffect = (e: LyricEffect) => { setEffect(e); saveEffect(e); };
   const chooseFont = (id: string) => { setFontId(id); saveFontId(id); };
   const fileRef = useRef<HTMLInputElement>(null);
@@ -69,6 +85,8 @@ export default function App() {
         if (pr.lyricFont) { setFontId(pr.lyricFont); saveFontId(pr.lyricFont); }
         if (pr.lyricEffect) { setEffect(pr.lyricEffect); saveEffect(pr.lyricEffect); }
         if (pr.layout) setLayout(pr.layout);
+        if (pr.typo) setTypo(pr.typo);
+        if (pr.presets) { setPresets(pr.presets); savePresetsLocal(pr.presets); }
       })
       .catch(() => {})
       .finally(() => { prefsLoaded.current = true; });
@@ -76,10 +94,10 @@ export default function App() {
   useEffect(() => {
     if (!auth.accessToken || !prefsLoaded.current) return;
     const t = setTimeout(() => {
-      void fetch('/api/account/preferences', { method: 'PUT', headers: { authorization: `Bearer ${auth.accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ lyricFont: fontId, lyricEffect: effect, layout }) }).catch(() => {});
+      void fetch('/api/account/preferences', { method: 'PUT', headers: { authorization: `Bearer ${auth.accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ lyricFont: fontId, lyricEffect: effect, layout, typo, presets }) }).catch(() => {});
     }, 800);
     return () => clearTimeout(t);
-  }, [fontId, effect, layout]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fontId, effect, layout, typo, presets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ingest = useCallback(
     async (files: File[]) => {
@@ -163,10 +181,20 @@ export default function App() {
   }, [session.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const palette = bgMode === 'red' ? RED_PALETTE : p.current?.palette ?? DEFAULT_PALETTE;
-  const Layout = layout === 1 ? Layout1 : Layout2;
+  const Layout = eff.layout === 1 ? Layout1 : eff.layout === 2 ? Layout2 : eff.layout === 3 ? Layout3 : Layout4;
   const empty = p.tracks.length === 0;
 
-  const ed: EditorState = { layout, setLayout, effect, setEffect: chooseEffect, bgMode, setBgMode, fontId, setFont: chooseFont };
+  const ed: EditorState = {
+    layout: eff.layout, setLayout, effect: eff.effect, setEffect: chooseEffect, bgMode, setBgMode, fontId, setFont: chooseFont,
+    typo: eff.typo, setTypo, features, presets,
+    onUpgrade: () => { setPanel(null); go('/conta/plano'); },
+    openPresets: () => setPanel('presets'),
+  };
+  const applyPreset = (pr: StylePreset) => {
+    setLayout(pr.layout); setEffect(pr.effect); saveEffect(pr.effect); setBgMode(pr.bg); chooseFont(pr.font); setTypo(pr.typo);
+    setPanel(null);
+  };
+  const savePresets = (next: StylePreset[]) => { setPresets(next); savePresetsLocal(next); };
   // identidade: base de dados (via /api/me); se ainda não chegou ou falhou, a da própria sessão autenticada
   const identity = session.user ?? (auth.session ? { id: auth.session.user.id, name: auth.session.user.name, email: auth.session.user.email } : null);
   const plan = session.entitlements.plan;
@@ -222,7 +250,9 @@ export default function App() {
           {empty ? (
             <Home onUpload={() => fileRef.current?.click()} go={go} authEnabled={auth.enabled} signedIn={!!auth.session} plan={plan} />
           ) : (
-            <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
+            <EffectContext.Provider value={eff.effect}>
+              <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
+            </EffectContext.Provider>
           )}
         </main>
 
@@ -253,7 +283,8 @@ export default function App() {
       {!record && panel === 'history' && <HistoryPanel items={history} onAdd={() => fileRef.current?.click()} onClear={() => { clearHistory(); setHistory([]); }} onClose={closePanel} />}
       {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} onClose={closePanel} />}
       {!record && panel === 'style' && <StylePanel onClose={closePanel}><StyleControls ed={ed} /></StylePanel>}
-      {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} lyricFont={lyricFont} effect={effect} onClose={closePanel} />}
+      {!record && panel === 'presets' && <PresetsPanel ed={ed} onApply={applyPreset} onSave={(pr) => savePresets([...presets, pr])} onDelete={(id) => savePresets(presets.filter((x) => x.id !== id))} onClose={closePanel} />}
+      {!record && panel === 'export' && <ExportPanel p={p} layout={eff.layout} palette={palette} ent={session.entitlements} lyricFont={lyricFont} effect={eff.effect} typo={eff.typo} onClose={closePanel} />}
 
       {/* ecrãs de autenticação (por cima de tudo; o player continua a tocar por baixo) */}
       {authScreen && route === '/redefinir' && (auth.session

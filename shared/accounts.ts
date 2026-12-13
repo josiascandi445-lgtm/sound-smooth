@@ -1,6 +1,7 @@
 /**
  * Regras de contas e administração, puras e testáveis. O backend aplica-as; o frontend nunca decide acesso.
  */
+import { isEffect, isLayout, isPremiumEffect, isPremiumLayout, sanitizePresets, sanitizeTypo, type LayoutId, type LyricEffectId, type StylePreset, type StyleFeatures, type Typo } from './style';
 import { DEFAULT_PLANS, effectivePlan, buildEntitlements, type Entitlements, type Overrides, type PlanConfig, type PlanId, type SubscriptionState } from './entitlements';
 
 /* ----------------------------- validação de entrada ----------------------------- */
@@ -90,14 +91,42 @@ export function resolveAccountPlan(i: {
 
 /* ------------------------------- preferências ------------------------------- */
 
-export interface Prefs { lyricFont?: string; lyricEffect?: 'normal' | 'soft' | 'fluid'; layout?: 1 | 2 }
+export interface Prefs {
+  lyricFont?: string;
+  lyricEffect?: LyricEffectId;
+  layout?: LayoutId;
+  typo?: Typo;
+  presets?: StylePreset[];
+}
 /** Aceita só chaves e valores conhecidos; o resto é descartado. */
 export function sanitizePrefs(v: unknown, fontIds: string[]): Prefs {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const out: Prefs = {};
   if (typeof o.lyricFont === 'string' && fontIds.includes(o.lyricFont)) out.lyricFont = o.lyricFont;
-  if (o.lyricEffect === 'normal' || o.lyricEffect === 'soft' || o.lyricEffect === 'fluid') out.lyricEffect = o.lyricEffect;
-  if (o.layout === 1 || o.layout === 2) out.layout = o.layout;
+  if (isEffect(o.lyricEffect)) out.lyricEffect = o.lyricEffect;
+  if (isLayout(o.layout)) out.layout = o.layout;
+  if (o.typo && typeof o.typo === 'object') out.typo = sanitizeTypo(o.typo);
+  if (Array.isArray(o.presets)) out.presets = sanitizePresets(o.presets, fontIds);
+  return out;
+}
+
+/** Resposta de leitura: quem não tem o plano não recebe valores VIP (ficam guardados para se voltar a subscrever). */
+export function prefsForRead(p: Prefs, f: StyleFeatures): Prefs {
+  const out: Prefs = { ...p };
+  if (out.lyricEffect && isPremiumEffect(out.lyricEffect) && !f.effectsPremium) delete out.lyricEffect;
+  if (out.layout && isPremiumLayout(out.layout) && !f.premiumLayouts) delete out.layout;
+  if (!f.typographyAdvanced) delete out.typo;
+  if (!f.presets) delete out.presets;
+  return out;
+}
+
+/** Escrita: valores VIP de quem não tem o plano são ignorados e os já guardados mantêm-se. */
+export function prefsForWrite(existing: Prefs, incoming: Prefs, f: StyleFeatures): Prefs {
+  const out: Prefs = { ...incoming };
+  if (out.lyricEffect && isPremiumEffect(out.lyricEffect) && !f.effectsPremium) delete out.lyricEffect;
+  if (out.layout && isPremiumLayout(out.layout) && !f.premiumLayouts) delete out.layout;
+  if (!f.typographyAdvanced) { delete out.typo; if (existing.typo) out.typo = existing.typo; }
+  if (!f.presets) { delete out.presets; if (existing.presets) out.presets = existing.presets; }
   return out;
 }
 

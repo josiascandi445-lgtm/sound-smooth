@@ -4,17 +4,19 @@ import type { ExportQuality } from '../../shared/entitlements';
 import { createScene } from './renderer';
 import { FPS, frameSize, exportSupport } from './format';
 import type { LyricEffect } from '../lib/effects';
+import type { LayoutId, Typo } from '../../shared/style';
 import { ensureFont, fontStack, type LyricFont } from '../lib/fonts';
 import { videoConfigs, type KindConfig } from './codecs';
 import { audioConfigSupported, newAudioData, newAudioEncoder, type AudioEncCfg } from './webcodecs';
 
 export interface ExportOptions {
   track: Track;
-  layout: 1 | 2;
+  layout: LayoutId;
   palette: string[];
   quality: ExportQuality;
   lyricFont: LyricFont;
   effect: LyricEffect;
+  typo?: Typo;
   /** avisos não fatais (ex.: áudio em Opus) */
   onNotice?: (msg: string) => void;
   start: number;
@@ -129,6 +131,7 @@ export async function exportMp4(o: ExportOptions): Promise<Blob> {
     trackDuration: o.track.duration || audio.duration,
     lyricFont: fontStack(o.lyricFont),
     effect: o.effect,
+    typo: o.typo,
   });
 
   // Em telemóveis o ecrã a apagar pausa a exportação: pede ao sistema para o manter ligado.

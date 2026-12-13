@@ -90,3 +90,49 @@ export function Layout2({ p, palette, hideControls, fill }: Props) {
     </div>
   );
 }
+
+/** LAYOUT 03 (VIP) — vertical 9:16: capa no topo, letras centradas grandes, controlos em baixo. */
+export function Layout3({ p, palette, hideControls, fill }: Props) {
+  const t = p.current;
+  return (
+    <div className={`frame l3 ${fill ? 'fill' : ''}`} style={{ '--ar': RATIO[3] } as CSSProperties}>
+      <SmartBackground palette={palette} variant={2} plain />
+      <header className="l3-head">
+        <Cover src={t?.cover ?? null} className="l3-cover" />
+        <div className="l3-meta">
+          <strong>{t?.title ?? 'Sound Smooth'}</strong>
+          <span>{t?.artist}</span>
+        </div>
+      </header>
+      <div className="l3-lyrics">
+        <Lyrics p={p} anchor={0.28} record={hideControls} />
+      </div>
+      <div className={`ctrl-wrap ${hideControls ? 'off' : ''}`}>
+        <Controls p={p} />
+      </div>
+    </div>
+  );
+}
+
+/** LAYOUT 04 (VIP) — "Palco" 16:9: cabeçalho discreto, letras centradas, barra de controlos em baixo. */
+export function Layout4({ p, palette, hideControls, fill }: Props) {
+  const t = p.current;
+  return (
+    <div className={`frame l4 ${fill ? 'fill' : ''}`} style={{ '--ar': RATIO[4] } as CSSProperties}>
+      <SmartBackground palette={palette} variant={2} plain />
+      <header className="l4-head">
+        <Cover src={t?.cover ?? null} className="l4-cover" />
+        <div className="l4-meta">
+          <strong>{t?.title ?? 'Sound Smooth'}</strong>
+          <span>{t?.artist}</span>
+        </div>
+      </header>
+      <div className="l4-lyrics">
+        <Lyrics p={p} anchor={0.4} record={hideControls} />
+      </div>
+      <div className={`ctrl-wrap ${hideControls ? 'off' : ''}`}>
+        <Controls p={p} />
+      </div>
+    </div>
+  );
+}

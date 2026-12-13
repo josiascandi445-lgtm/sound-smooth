@@ -3,9 +3,10 @@ import { activeIndex } from '../lib/lrc';
 import { wordProgress, wordsFor } from '../lib/wordSync';
 import { shade } from '../lib/palette';
 import { ICONS } from './iconPaths';
+import { DEFAULT_TYPO, isPremiumEffect, wordFx, type LayoutId, type LyricEffectId, type Typo } from '../../shared/style';
 
 export interface SceneInput {
-  layout: 1 | 2;
+  layout: LayoutId;
   width: number;
   height: number;
   palette: string[];
@@ -22,7 +23,9 @@ export interface SceneInput {
   /** pilha CSS da fonte da legenda, ex.: `"Lato", system-ui, sans-serif` */
   lyricFont: string;
   /** efeito de preenchimento da letra */
-  effect: 'normal' | 'soft' | 'fluid';
+  effect: LyricEffectId;
+  /** tipografia avançada (omitida = comportamento original) */
+  typo?: Typo;
 }
 
 export interface Scene {
@@ -82,18 +85,24 @@ function ellipsis(ctx: Ctx, text: string, maxW: number): string {
 
 interface LineLayout { rows: string[]; size: number; h: number; top: number; gap: boolean }
 
-function layoutLyrics(ctx: Ctx, lines: LyricLine[], maxW: number, fs: number, font: string): LineLayout[] {
+const setLS = (c: Ctx, px: number) => { (c as unknown as { letterSpacing: string }).letterSpacing = `${px}px`; };
+
+function layoutLyrics(ctx: Ctx, lines: LyricLine[], maxW: number, fs: number, font: string, typo: Typo): LineLayout[] {
   let acc = 0;
-  return lines.map((l) => {
+  const lh = typo.lineHeight / 100;
+  const out = lines.map((l) => {
     const gap = !l.text;
     const size = gap ? fs * 0.8 : fs;
     ctx.font = `400 ${size}px ${font}`;
-    const rows = wrap(ctx, gap ? '♪' : l.text, maxW);
-    const h = rows.length * size * 1.2 + 0.64 * size;
-    const out = { rows, size, h, top: acc, gap };
+    setLS(ctx, (typo.spacing / 100) * size);
+    const rows = wrap(ctx, gap ? '♪' : typo.upper ? l.text.toUpperCase() : l.text, maxW);
+    const h = rows.length * size * lh + 0.64 * size;
+    const o = { rows, size, h, top: acc, gap };
     acc += h;
-    return out;
+    return o;
   });
+  setLS(ctx, 0);
+  return out;
 }
 
 function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
@@ -157,6 +166,10 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
   const H = input.height;
   const u = W / 100;
   const v = input.layout;
+  const bv: 1 | 2 = v === 1 ? 1 : 2; // fundo: 01 usa a variante vermelha; os restantes a escura
+  const typo = input.typo ?? DEFAULT_TYPO;
+  const lh = typo.lineHeight / 100;
+  const prem = isPremiumEffect(input.effect);
   const layer = document.createElement('canvas');
   layer.width = W;
   layer.height = H;
@@ -165,17 +178,24 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
   const blurScale = W / 720;
 
   // geometria das letras
-  const region =
+  type Region = { x: number; y: number; w: number; h: number; anchor: number; fs: number; base: string; lo: string; center: boolean };
+  const WHITE = { base: '#ffffff', lo: 'rgba(255,255,255,0.55)' };
+  const region: Region =
     v === 1
-      ? { x: 5.5 * u, y: 20 * u, w: W - 11 * u, h: H - 42 * u, anchor: 0.2, fs: 6.2 * u, base: '#ffc9d3', lo: 'rgba(255,128,152,0.95)' }
-      : { x: 40 * u, y: 0, w: W - 44 * u, h: H, anchor: 0.3, fs: 3.9 * u, base: '#ffffff', lo: 'rgba(255,255,255,0.55)' };
-  const layouts = layoutLyrics(ctx, input.lyrics, region.w, region.fs, input.lyricFont);
+      ? { x: 5.5 * u, y: 20 * u, w: W - 11 * u, h: H - 42 * u, anchor: 0.2, fs: 6.2 * u, base: '#ffc9d3', lo: 'rgba(255,128,152,0.95)', center: false }
+      : v === 2
+        ? { x: 40 * u, y: 0, w: W - 44 * u, h: H, anchor: 0.3, fs: 3.9 * u, ...WHITE, center: false }
+        : v === 3
+          ? { x: 8 * u, y: 58 * u, w: W - 16 * u, h: H - 82 * u, anchor: 0.28, fs: 6.4 * u, ...WHITE, center: true }
+          : { x: 8 * u, y: 14 * u, w: W - 16 * u, h: H - 30 * u, anchor: 0.4, fs: 4.2 * u, ...WHITE, center: true };
+  region.fs *= typo.size / 100;
+  const layouts = layoutLyrics(ctx, input.lyrics, region.w, region.fs, input.lyricFont, typo);
 
   function drawBackground(t: number, energy: number) {
     const [c1] = input.palette;
-    ctx.fillStyle = shade(c1, v === 1 ? 0.42 : 0.16);
+    ctx.fillStyle = shade(c1, bv === 1 ? 0.42 : 0.16);
     ctx.fillRect(0, 0, W, H);
-    for (const b of BLOBS(v)) {
+    for (const b of BLOBS(bv)) {
       const size = (b.w / 100) * W;
       const x = b.left !== undefined ? (b.left / 100) * W : W - (b.right! / 100) * W - size;
       const y = b.top !== undefined ? (b.top / 100) * H : H - (b.bottom! / 100) * H - size;
@@ -194,7 +214,7 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
       ctx.fillRect(0, 0, W, H);
     }
     ctx.globalAlpha = 1;
-    if (v === 2) {
+    if (v === 2) { // sombra lateral só no Layout 02
       const lg = ctx.createLinearGradient(0, 0, W * 0.55, 0);
       lg.addColorStop(0, 'rgba(0,0,0,0.55)');
       lg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -205,8 +225,8 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
     ctx.translate(W * 0.5, H * 0.4);
     ctx.scale(W * 1.2, H * 0.9);
     const vg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    vg.addColorStop(v === 1 ? 0.4 : 0.45, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, `rgba(0,0,0,${v === 1 ? 0.45 : 0.5})`);
+    vg.addColorStop(bv === 1 ? 0.4 : 0.45, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, `rgba(0,0,0,${bv === 1 ? 0.45 : 0.5})`);
     ctx.fillStyle = vg;
     ctx.fillRect(-1, -1, 2, 2);
     ctx.restore();
@@ -248,13 +268,16 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
       const isActive = i === a;
 
       lctx.save();
-      lctx.translate(region.x, y0 + L.h / 2);
+      const ox = region.center ? region.x + region.w / 2 : region.x;
+      lctx.translate(ox, y0 + L.h / 2);
       lctx.scale(scale, scale);
-      lctx.translate(-region.x, -(y0 + L.h / 2));
+      lctx.translate(-ox, -(y0 + L.h / 2));
       // a opacidade segue a mesma curva contínua para todas as linhas (sem saltos na troca de linha)
       lctx.globalAlpha = opacity;
       lctx.filter = hasFilter && blur > 0.05 ? `blur(${(blur * blurScale).toFixed(2)}px)` : 'none';
       lctx.font = `400 ${L.size}px ${input.lyricFont}`;
+      setLS(lctx, (typo.spacing / 100) * L.size);
+      const rowX = (row: string) => (region.center ? region.x + (region.w - lctx.measureText(row).width) / 2 : region.x);
 
       if (isActive && !L.gap) {
         const line = lines[i];
@@ -262,8 +285,8 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
         const spaceW = lctx.measureText(' ').width;
         let wi = 0;
         L.rows.forEach((row, r) => {
-          const yy = y0 + 0.32 * L.size + (r + 0.5) * L.size * 1.2;
-          let x = region.x;
+          const yy = y0 + 0.32 * L.size + (r + 0.5) * L.size * lh;
+          let x = rowX(row);
           for (const w of row.split(' ')) {
             const ww = lctx.measureText(w).width;
             const wd = words?.[wi++];
@@ -297,6 +320,20 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
               lctx.shadowColor = 'rgba(255,255,255,0.55)';
               lctx.shadowBlur = L.size * 0.28;
             }
+            if (prem) {
+              // efeitos VIP: mesma função que o CSS (shared/style.ts wordFx)
+              const fx = wordFx(input.effect, wp);
+              const cx = x + ww / 2;
+              lctx.translate(0, fx.dy * L.size);
+              lctx.translate(cx, yy);
+              lctx.scale(fx.scale, fx.scale);
+              lctx.translate(-cx, -yy);
+              lctx.globalAlpha *= fx.alpha;
+              if (fx.glow > 0.01) {
+                lctx.shadowColor = `rgba(255,255,255,${fx.glow})`;
+                lctx.shadowBlur = L.size * 0.28;
+              }
+            }
             lctx.fillStyle = g;
             lctx.fillText(w, x, yy - (sung && soft ? L.size * 0.07 : 0));
             lctx.restore();
@@ -306,7 +343,7 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
       } else {
         lctx.fillStyle = mixHex(region.base, '#fff', 1 - clamp(ad)); // cor acompanha a transição (sem salto)
         L.rows.forEach((row, r) => {
-          lctx.fillText(row, region.x, y0 + 0.32 * L.size + (r + 0.5) * L.size * 1.2);
+          lctx.fillText(row, rowX(row), y0 + 0.32 * L.size + (r + 0.5) * L.size * lh);
         });
       }
       lctx.restore();
@@ -445,13 +482,64 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
     drawLyrics(tt);
   }
 
+  /** LAYOUT 03 — vertical 9:16: capa ao centro no topo, letras centradas, controlos em baixo. */
+  function drawLayout3(t: number, tt: number) {
+    const s = 36 * u;
+    drawCover(ctx, input.cover, input.logo, (W - s) / 2, 8 * u, s, 2 * u, [1.4 * u, 4 * u, 0.5]);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${4.8 * u}px ${UI}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(ellipsis(ctx, input.title, W - 16 * u), W / 2, 48.5 * u);
+    ctx.font = `500 ${3.8 * u}px ${UI}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText(ellipsis(ctx, input.artist, W - 16 * u), W / 2, 53.8 * u);
+    drawLyrics(tt);
+    if (input.showControls) {
+      drawControls(t, {
+        x0: 8 * u, x1: W - 8 * u, seekY: H - 19 * u, rowY: H - 11 * u, volY: H - 4.2 * u,
+        seekFont: 2.4 * u, barH: Math.max(4, 0.8 * u), thumb: 2.2 * u, sz: 6 * u, play: 8.4 * u, gap: 5 * u,
+        volIcon: 4 * u, volBar: 26 * u, align: 'center',
+      });
+    }
+  }
+
+  /** LAYOUT 04 — "Palco" 16:9: cabeçalho pequeno, letras centradas, barra de controlos em baixo. */
+  function drawLayout4(t: number, tt: number) {
+    drawCover(ctx, input.cover, input.logo, 5 * u, 4 * u, 9 * u, 1.2 * u, [0.5 * u, 1.6 * u, 0.4]);
+    const tx = 16 * u;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${2.6 * u}px ${UI}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(ellipsis(ctx, input.title, W - tx - 5 * u), tx, 7.2 * u);
+    ctx.font = `500 ${2.1 * u}px ${UI}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText(ellipsis(ctx, input.artist, W - tx - 5 * u), tx, 10.6 * u);
+    drawLyrics(tt);
+    if (input.showControls) {
+      const g = ctx.createLinearGradient(0, H - 16 * u, 0, H);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0.5)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, H - 16 * u, W, 16 * u);
+      drawControls(t, {
+        x0: 6 * u, x1: W - 6 * u, seekY: H - 9.6 * u, rowY: H - 4.4 * u, volY: H - 4.4 * u,
+        seekFont: 1.3 * u, barH: Math.max(3, 0.5 * u), thumb: 1.1 * u, sz: 2.6 * u, play: 3.6 * u, gap: 2.4 * u,
+        volIcon: 1.8 * u, volBar: 12 * u, align: 'left',
+      });
+    }
+  }
+
   return {
     draw(t: number, energy: number) {
       ctx.clearRect(0, 0, W, H);
       drawBackground(t, energy);
       const tt = t + input.offset;
       if (v === 1) drawLayout1(t, tt);
-      else drawLayout2(t, tt);
+      else if (v === 2) drawLayout2(t, tt);
+      else if (v === 3) drawLayout3(t, tt);
+      else drawLayout4(t, tt);
     },
   };
 }

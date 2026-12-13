@@ -7,7 +7,11 @@ import { FORMAT_LABEL } from '../lib/audioFormats';
 import { IconClose, IconTrash, IconUpload } from './Icons';
 import type { Entitlements } from '../saas/plans';
 import { LYRIC_FONTS } from '../lib/fonts';
-import { Carousel } from './Carousel';
+import { Carousel, type CarouselItem } from './Carousel';
+import { BUILTIN_PRESETS, MAX_PRESETS, MAX_PRESET_NAME, presetAllowed, type StylePreset } from '../../shared/style';
+import { ALL_LYRIC_EFFECTS } from '../lib/effects';
+import { newPresetId } from '../lib/presets';
+import type { EditorState } from './Shell';
 import type { HistoryItem } from '../lib/history';
 import { lyricsQuality, resetLineEstimate, setWordTime, withWordTimings, wordsFor } from '../lib/wordSync';
 
@@ -310,6 +314,66 @@ export function StylePanel({ children, onClose }: { children: React.ReactNode; o
         <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
       </header>
       {children}
+    </aside>
+  );
+}
+
+
+const ACCENTS = ['#5A3B8C', '#8B7CC7', '#C9C2E3', '#3A3A52'];
+const describe = (p: StylePreset): string => `Layout ${String(p.layout).padStart(2, '0')} · ${ALL_LYRIC_EFFECTS.find((e) => e.id === p.effect)?.label ?? p.effect}`;
+
+/** Presets de estilo (VIP): escolher num carrossel, aplicar com um toque e guardar o estilo atual com nome. */
+export function PresetsPanel({ ed, onSave, onDelete, onApply, onClose }: {
+  ed: EditorState;
+  onSave: (p: StylePreset) => void;
+  onDelete: (id: string) => void;
+  onApply: (p: StylePreset) => void;
+  onClose: () => void;
+}) {
+  const f = ed.features;
+  const all = [...BUILTIN_PRESETS, ...ed.presets];
+  const [i, setI] = useState(0);
+  const [name, setName] = useState('');
+  const sel = all[Math.min(i, all.length - 1)];
+  const items: CarouselItem[] = all.map((p, k) => ({ id: p.id, title: p.name, subtitle: describe(p), cover: null, color: ACCENTS[k % ACCENTS.length] }));
+  const mine = ed.presets.some((p) => p.id === sel?.id);
+  const canApply = !!sel && presetAllowed(sel, f);
+  const save = () => {
+    const n = name.replace(/\s+/g, ' ').trim().slice(0, MAX_PRESET_NAME);
+    if (!n || ed.presets.length >= MAX_PRESETS) return;
+    onSave({ id: newPresetId(), name: n, layout: ed.layout, effect: ed.effect, bg: ed.bgMode, font: ed.fontId, typo: ed.typo });
+    setName('');
+    setI(BUILTIN_PRESETS.length + ed.presets.length);
+  };
+  return (
+    <aside className="panel" aria-label="Presets">
+      <header>
+        <h2>Presets</h2>
+        <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
+      </header>
+      {!f.presets && <p className="hint">Os presets guardam layout, efeito, fonte, fundo e tipografia num só toque. Guardar os seus próprios presets é uma funcionalidade VIP. Pode ver os incluídos.</p>}
+      <Carousel items={items} active={Math.min(i, all.length - 1)} onSelect={setI} onActivate={() => { if (canApply) onApply(sel); else ed.onUpgrade(); }} label="Presets de estilo" />
+      {sel && (
+        <div className="pre-sel">
+          <b>{sel.name}</b>
+          <small>{describe(sel)} · {sel.bg === 'red' ? 'fundo vermelho' : 'fundo da capa'}{sel.typo.upper ? ' · maiúsculas' : ''}</small>
+          <div className="pre-act">
+            <button type="button" className="btn primary" onClick={() => (canApply ? onApply(sel) : ed.onUpgrade())}>{canApply ? 'Aplicar' : 'Requer VIP'}</button>
+            {mine && f.presets && <button type="button" className="btn" onClick={() => { onDelete(sel.id); setI(0); }}>Eliminar</button>}
+          </div>
+        </div>
+      )}
+      {f.presets ? (
+        <div className="pre-save">
+          <label className="ctl-lbl" htmlFor="pre-name">Guardar o estilo atual ({ed.presets.length}/{MAX_PRESETS})</label>
+          <div className="pre-row">
+            <input id="pre-name" type="text" maxLength={MAX_PRESET_NAME} value={name} placeholder="Nome do preset" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} />
+            <button type="button" className="btn primary" disabled={!name.trim() || ed.presets.length >= MAX_PRESETS} onClick={save}>Guardar</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="btn wide" onClick={ed.onUpgrade}>Ver o plano VIP</button>
+      )}
     </aside>
   );
 }

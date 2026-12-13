@@ -423,3 +423,23 @@ button { transition: background var(--ease), color var(--ease), border-color var
 .tag.vip { color: var(--p4); }
 .app.record { background: #000; }
 .stage.off, .stage.home-on.off { display: none; }
+
+/* ---------- VIP: tipografia, efeitos, presets ---------- */
+.vipb { font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .05em; color: var(--p4); border: 1px solid var(--p2); border-radius: 4px; padding: 0 4px; margin-left: 5px; vertical-align: 1px; }
+.seg button.lk { color: var(--dim); }
+.seg button.on .vipb { color: #fff; border-color: rgba(255,255,255,.5); }
+.ctl .seg { flex-wrap: wrap; }
+.rng { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }
+.rng span { display: flex; justify-content: space-between; }
+.rng b { font-weight: 500; color: var(--tx); font-variant-numeric: tabular-nums; }
+.rng input[type=range] { width: 100%; accent-color: var(--violet); }
+.typo { gap: 8px; }
+.lockrow { text-align: left; font-size: 12px; line-height: 1.4; color: var(--mut); border: 1px dashed var(--line2); border-radius: var(--r); padding: 8px 10px; }
+.lockrow:hover { color: var(--tx); border-color: var(--violet); }
+.pre-sel { display: grid; gap: 4px; padding: 12px 4px 4px; }
+.pre-sel b { font-size: 16px; font-weight: 600; }
+.pre-sel small { color: var(--mut); font-size: 12px; }
+.pre-act { display: flex; gap: 8px; margin-top: 8px; }
+.pre-save { display: grid; gap: 6px; padding: 14px 4px 4px; border-top: 1px solid var(--line); margin-top: 12px; }
+.pre-row { display: flex; gap: 8px; }
+.pre-row input { flex: 1; min-width: 0; background: var(--s2); color: var(--tx); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font: inherit; font-size: 14px; }

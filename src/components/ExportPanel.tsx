@@ -6,20 +6,22 @@ import { probeQuality, type QualityCaps } from '../export/codecs';
 import { IconClose } from './Icons';
 import type { LyricFont } from '../lib/fonts';
 import type { LyricEffect } from '../lib/effects';
+import type { LayoutId, Typo } from '../../shared/style';
 
 interface Props {
   p: Player;
-  layout: 1 | 2;
+  layout: LayoutId;
   palette: string[];
   ent: Entitlements;
   lyricFont: LyricFont;
   effect: LyricEffect;
+  typo: Typo;
   onClose: () => void;
 }
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '').trim() || 'sound-smooth';
 
-export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, onClose }: Props) {
+export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, typo, onClose }: Props) {
   const t = p.current;
   const total = Math.floor(p.duration || t?.duration || 0);
   const support = exportSupport();
@@ -88,6 +90,7 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, onClos
         quality,
         lyricFont,
         effect,
+        typo,
         onNotice: (m) => setNotice(m),
         start,
         end,
