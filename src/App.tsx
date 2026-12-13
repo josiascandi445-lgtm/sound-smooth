@@ -3,7 +3,9 @@ import { usePlayer } from './usePlayer';
 import { ACCEPT, FORMAT_LABEL } from './lib/audioFormats';
 import { DEFAULT_PALETTE } from './lib/palette';
 import { Layout1, Layout2 } from './components/Layouts';
-import { LyricsPanel, QueuePanel, StylePanel } from './components/Panels';
+import { loadHistory, clearHistory, recordTrack, type HistoryItem } from './lib/history';
+import { Home } from './components/Home';
+import { HistoryPanel, LyricsPanel, QueuePanel, StylePanel } from './components/Panels';
 import { ExportPanel } from './components/ExportPanel';
 import { loadSavedEffect, saveEffect, type LyricEffect } from './lib/effects';
 import { LYRIC_FONTS, ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
@@ -13,7 +15,7 @@ import { go, isAccountRoute, useRoute } from './saas/router';
 import { AuthView } from './components/AuthView';
 import { AccountView } from './components/AccountView';
 import { AdminView } from './components/AdminView';
-import { BottomNav, MiniPlayer, Sidebar, StyleControls, TopBar, type EditorState } from './components/Shell';
+import { BottomNav, MiniPlayer, Sidebar, StyleControls, TopBar, type EditorState, type Panel } from './components/Shell';
 import { sanitizePrefs } from '../shared/accounts';
 import { IconClose, IconEyeOff, IconUpload } from './components/Icons';
 
@@ -24,7 +26,7 @@ export default function App() {
   const p = usePlayer((m) => setNotices((n) => [...n, m].slice(-4)));
   const [layout, setLayout] = useState<1 | 2>(1);
   const [bgMode, setBgMode] = useState<'cover' | 'red'>('cover');
-  const [panel, setPanel] = useState<null | 'queue' | 'lyrics' | 'export' | 'style'>(null);
+  const [panel, setPanel] = useState<Panel>(null);
   const auth = useAuth();
   const session = useSession(auth.accessToken, auth.ready);
   const route = useRoute();
@@ -45,6 +47,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   /* autenticação: arranca uma vez e trata os links de confirmação / recuperação vindos do email */
+  const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   useEffect(() => {
     void initAuth().then(() => {
@@ -143,6 +146,14 @@ export default function App() {
     document.title = p.current ? `${p.current.title} — Sound Smooth` : 'Sound Smooth';
   }, [p.current?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // histórico local: regista a música atual (metadados + miniatura) quando fica pronta
+  const curId = p.current?.id, curTitle = p.current?.title, curCover = p.current?.cover, curDur = p.current?.duration;
+  useEffect(() => {
+    if (!p.current || p.current.error) return;
+    const t = p.current;
+    void recordTrack({ title: t.title, artist: t.artist, cover: t.cover, duration: t.duration }).then(setHistory).catch(() => {});
+  }, [curId, curTitle, curCover, curDur]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* sessão expirada: termina a sessão local e pede novo início de sessão (não deixa a interface num estado incoerente) */
   useEffect(() => {
     if (session.state !== 'expired') return;
@@ -207,14 +218,9 @@ export default function App() {
         )}
 
         {/* o editor fica sempre montado (a música continua a tocar); fora da rota inicial apenas se oculta */}
-        <main className={`stage ${onPage && !record ? 'off' : ''}`}>
+        <main className={`stage ${empty ? 'home-on' : ''} ${onPage && !record ? 'off' : ''}`}>
           {empty ? (
-            <div className="drop">
-              <img src="/logo-2.png" alt="Sound Smooth" />
-              <button type="button" className="btn primary big" onClick={() => fileRef.current?.click()}><IconUpload /> Carregar música</button>
-              <p>ou arraste os ficheiros para aqui</p>
-              <small>{FORMAT_LABEL}</small>
-            </div>
+            <Home onUpload={() => fileRef.current?.click()} go={go} authEnabled={auth.enabled} signedIn={!!auth.session} plan={plan} />
           ) : (
             <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
           )}
@@ -243,7 +249,8 @@ export default function App() {
       )}
 
       {!record && panel && <button type="button" className="scrim" aria-label="Fechar painel" onClick={closePanel} />}
-      {!record && panel === 'queue' && <QueuePanel p={p} onAdd={() => fileRef.current?.click()} onClose={closePanel} />}
+      {!record && panel === 'queue' && <QueuePanel p={p} ent={session.entitlements} onAdd={() => fileRef.current?.click()} onUpgrade={() => { closePanel(); go('/conta/plano'); }} onClose={closePanel} />}
+      {!record && panel === 'history' && <HistoryPanel items={history} onAdd={() => fileRef.current?.click()} onClear={() => { clearHistory(); setHistory([]); }} onClose={closePanel} />}
       {!record && panel === 'lyrics' && <LyricsPanel p={p} ent={session.entitlements} onClose={closePanel} />}
       {!record && panel === 'style' && <StylePanel onClose={closePanel}><StyleControls ed={ed} /></StylePanel>}
       {!record && panel === 'export' && <ExportPanel p={p} layout={layout} palette={palette} ent={session.entitlements} lyricFont={lyricFont} effect={effect} onClose={closePanel} />}
@@ -254,7 +261,7 @@ export default function App() {
         : auth.ready ? <AuthView key="forgot" mode="forgot" enabled={auth.enabled} notice="O link expirou. Peça um novo." /> : null)}
       {authScreen && route !== '/redefinir' && (auth.session && auth.accessToken && route === '/entrar'
         ? null
-        : <AuthView key={`login-${route}`} enabled={auth.enabled} next={route === '/admin' ? '/admin' : '/conta'} notice={authNotice} />)}
+        : <AuthView key={`login-${route}`} enabled={auth.enabled} next={route === '/admin' ? '/admin' : '/conta'} notice={authNotice ?? (auth.expired ? 'A sua sessão expirou. Inicie sessão novamente.' : null)} />)}
       {dragging && <div className="dropveil">Largue a música para carregar</div>}
     </div>
   );

@@ -34,6 +34,19 @@ export async function authenticate(req: Request, env: Env, db = new Supabase(env
   return u && u.emailConfirmed ? u : null;
 }
 
+/** Como `authenticate`, mas diz porque falhou (para /api/me distinguir sessão inválida de falha temporária). */
+export async function authenticateDetailed(req: Request, env: Env, db = new Supabase(env)): Promise<
+  { ok: true; user: NonNullable<Awaited<ReturnType<typeof authenticate>>> } | { ok: false; kind: 'invalid' | 'unconfirmed' | 'unavailable'; reason: string }
+> {
+  const token = bearer(req);
+  if (!supabaseConfigured(env) || !token) return { ok: false, kind: 'invalid', reason: 'no_token' };
+  const v = await db.verifyToken(token);
+  if (v.status === 'invalid') return { ok: false, kind: 'invalid', reason: v.reason };
+  if (v.status === 'unavailable') return { ok: false, kind: 'unavailable', reason: v.reason };
+  if (!v.user.emailConfirmed) return { ok: false, kind: 'unconfirmed', reason: 'email_not_confirmed' };
+  return { ok: true, user: v.user };
+}
+
 export async function loadPlans(db: Supabase): Promise<Record<PlanId, PlanConfig>> {
   // A BD pode ajustar limites/features; falha → valores por defeito do código (mesma fonte que os testes).
   try {

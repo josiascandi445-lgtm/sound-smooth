@@ -14,6 +14,7 @@ test('planos por defeito seguem a especificação aprovada', () => {
   assert.equal(v.maxProjects, 30);
   assert.equal(v.features.wordEditor, true);
   assert.equal(v.features.premiumLayouts, true);
+  assert.equal(v.features.premiumCarousel, true);
 });
 
 test('nenhum limite de plano na exportação (1080p e sem marca de água para todos)', () => {

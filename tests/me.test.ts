@@ -8,7 +8,7 @@ const UID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
 
-interface Mode { dbDown?: boolean; profile?: { name: string | null; status: string } | null }
+interface Mode { dbDown?: boolean; authStatus?: number; authBody?: unknown; authThrows?: boolean; unconfirmed?: boolean; profile?: { name: string | null; status: string } | null }
 function fake(mode: Mode) {
   const log: string[] = [];
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
@@ -16,8 +16,10 @@ function fake(mode: Mode) {
     const method = init?.method ?? 'GET';
     const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s });
     if (url.pathname === '/auth/v1/user') {
+      if (mode.authThrows) throw new TypeError('network');
+      if (mode.authStatus) return json(mode.authBody ?? {}, mode.authStatus);
       const t = (init?.headers as Record<string, string>).authorization;
-      return t === 'Bearer good' ? json({ id: UID, email: 'maria@exemplo.com', email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: { name: 'Maria Silva' } }) : json({ error: 'x' }, 401);
+      return t === 'Bearer good' ? json({ id: UID, email: 'maria@exemplo.com', email_confirmed_at: mode.unconfirmed ? null : '2026-01-01T00:00:00Z', user_metadata: { name: 'Maria Silva' } }) : json({ error: 'x' }, 401);
     }
     if (mode.dbDown) return json({ message: 'relation does not exist' }, 404);
     const table = url.pathname.replace('/rest/v1/', '');
@@ -77,4 +79,44 @@ test('Supabase não configurado → anónimo', async () => {
   fake({});
   const d = await (await call('good', {})).json();
   assert.equal(d.user, null);
+});
+
+test('Supabase Auth com erro 5xx → 503 auth_unavailable (NÃO é sessão expirada)', async () => {
+  fake({ authStatus: 502 });
+  const r = await call('good');
+  assert.equal(r.status, 503);
+  assert.equal((await r.json()).error, 'auth_unavailable');
+});
+
+test('Supabase Auth inacessível (rede) → 503, nunca 401', async () => {
+  fake({ authThrows: true });
+  assert.equal((await call('good')).status, 503);
+});
+
+test('429 do Auth → 503 (limite de pedidos não termina a sessão)', async () => {
+  fake({ authStatus: 429 });
+  assert.equal((await call('good')).status, 503);
+});
+
+test('chave de API do servidor recusada pelo gateway → 503 server_api_key_rejected (configuração, não sessão)', async () => {
+  fake({ authStatus: 401, authBody: { message: 'Invalid API key' } });
+  const r = await call('good');
+  assert.equal(r.status, 503);
+  assert.equal((await r.json()).reason, 'server_api_key_rejected');
+});
+
+test('token recusado pelo Supabase → 401 com motivo', async () => {
+  fake({ authStatus: 401, authBody: { error_code: 'bad_jwt', msg: 'invalid JWT' } });
+  const r = await call('good');
+  assert.equal(r.status, 401);
+  const d = await r.json();
+  assert.equal(d.error, 'session_expired');
+  assert.equal(d.reason, 'bad_jwt');
+});
+
+test('email por confirmar → 403 email_not_confirmed (não "sessão expirada")', async () => {
+  fake({ unconfirmed: true });
+  const r = await call('good');
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).error, 'email_not_confirmed');
 });

@@ -71,10 +71,12 @@ function NavItem({ icon, label, active, onClick, badge, disabled }: NavItemProps
   );
 }
 
+export type Panel = null | 'queue' | 'lyrics' | 'export' | 'style' | 'history';
+
 export interface SideProps {
   route: Route;
-  panel: null | 'queue' | 'lyrics' | 'export' | 'style';
-  setPanel: (p: null | 'queue' | 'lyrics' | 'export' | 'style') => void;
+  panel: Panel;
+  setPanel: (p: Panel) => void;
   go: (r: Route) => void;
   onUpload: () => void;
   tracks: number;
@@ -105,6 +107,7 @@ export function Sidebar(s: SideProps) {
           <h2 className="grp-h">Conteúdos</h2>
           <NavItem icon={<NIMusic />} label="Músicas" active={s.panel === 'queue'} onClick={() => s.setPanel(s.panel === 'queue' ? null : 'queue')} badge={s.tracks > 0 ? <span className="count">{s.tracks}</span> : null} />
           <NavItem icon={<NILyrics />} label="Letras" active={s.panel === 'lyrics'} onClick={() => s.setPanel(s.panel === 'lyrics' ? null : 'lyrics')} />
+          <NavItem icon={<NIClock />} label="Histórico" active={s.panel === 'history'} onClick={() => s.setPanel(s.panel === 'history' ? null : 'history')} />
           <NavItem icon={<NIFolder />} label="Projetos" disabled badge={<span className="soon">Em breve</span>} />
         </div>
 

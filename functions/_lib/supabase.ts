@@ -1,5 +1,8 @@
 import type { Env } from './env';
 
+export type VerifiedUser = { id: string; email: string | null; name: string | null; emailConfirmed: boolean };
+export type VerifyResult = { status: 'ok'; user: VerifiedUser } | { status: 'invalid'; reason: string } | { status: 'unavailable'; reason: string };
+
 /** Cliente mínimo sobre a API REST do Supabase (PostgREST + GoTrue). Sem SDK, sem dependências. */
 export class Supabase {
   constructor(private env: Env, private fetchFn: typeof fetch = fetch) {}
@@ -14,13 +17,37 @@ export class Supabase {
     return { apikey: k, ...(k.startsWith('sb_') ? {} : { authorization: `Bearer ${k}` }), 'content-type': 'application/json', ...extra };
   }
 
-  /** Valida o JWT do utilizador junto do Supabase Auth (não confia no conteúdo do token). */
+  /**
+   * Valida o JWT do utilizador junto do Supabase Auth (não confia no conteúdo do token) e distingue:
+   *  • ok          — token válido
+   *  • invalid     — o Supabase recusou o TOKEN (401/403 por JWT inválido/expirado/revogado)
+   *  • unavailable — não foi possível decidir (rede, 5xx, 429, ou chave de API do servidor mal configurada).
+   * Só `invalid` significa "sessão inválida"; `unavailable` nunca deve terminar a sessão do utilizador.
+   */
+  async verifyToken(accessToken: string): Promise<VerifyResult> {
+    let r: Response;
+    try {
+      const k = this.env.SUPABASE_ANON_KEY!;
+      r = await this.fetchFn(`${this.base()}/auth/v1/user`, { headers: { apikey: k, authorization: `Bearer ${accessToken}` } });
+    } catch { return { status: 'unavailable', reason: 'auth_unreachable' }; }
+    if (r.ok) {
+      const u = (await r.json().catch(() => ({}))) as { id?: string; email?: string; user_metadata?: { name?: string }; email_confirmed_at?: string | null; confirmed_at?: string | null };
+      if (!u.id) return { status: 'unavailable', reason: 'auth_bad_response' };
+      return { status: 'ok', user: { id: u.id, email: u.email ?? null, name: typeof u.user_metadata?.name === 'string' ? u.user_metadata.name : null, emailConfirmed: !!(u.email_confirmed_at || u.confirmed_at) } };
+    }
+    if (r.status === 401 || r.status === 403) {
+      const body = (await r.json().catch(() => ({}))) as { message?: string; msg?: string; error_code?: string; code?: string | number; error?: string };
+      const text = `${body.message ?? ''} ${body.msg ?? ''} ${body.error ?? ''}`;
+      // chave de API recusada pelo gateway = problema de configuração do servidor, não do utilizador
+      if (/api key|apikey|secret api key/i.test(text)) return { status: 'unavailable', reason: 'server_api_key_rejected' };
+      return { status: 'invalid', reason: String(body.error_code ?? body.code ?? 'invalid_token') };
+    }
+    return { status: 'unavailable', reason: `auth_http_${r.status}` };
+  }
+
   async getUser(accessToken: string): Promise<{ id: string; email: string | null; name: string | null; emailConfirmed: boolean } | null> {
-    const r = await this.fetchFn(`${this.base()}/auth/v1/user`, { headers: { apikey: this.env.SUPABASE_ANON_KEY!, authorization: `Bearer ${accessToken}` } });
-    if (!r.ok) return null;
-    const u = (await r.json()) as { id?: string; email?: string; user_metadata?: { name?: string }; email_confirmed_at?: string | null; confirmed_at?: string | null };
-    if (!u.id) return null;
-    return { id: u.id, email: u.email ?? null, name: typeof u.user_metadata?.name === 'string' ? u.user_metadata.name : null, emailConfirmed: !!(u.email_confirmed_at || u.confirmed_at) };
+    const v = await this.verifyToken(accessToken);
+    return v.status === 'ok' ? v.user : null;
   }
 
   /** SELECT. `query` é a query string do PostgREST, já com valores codificados. */

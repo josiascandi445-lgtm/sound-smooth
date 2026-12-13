@@ -22,6 +22,7 @@ export const FEATURE_CATALOG: FeatureInfo[] = [
   { id: 'fonts', label: 'Escolha da fonte da legenda', plan: 'free', status: 'available' },
   { id: 'export', label: 'Exportação MP4 até 1080p, sem marca de água', plan: 'free', status: 'available' },
   { id: 'word-editor', label: 'Editor palavra a palavra (início e fim de cada palavra)', plan: 'vip', status: 'available', entitlement: 'wordEditor' },
+  { id: 'cinema', label: 'Vista cinema: carrossel animado das suas músicas', plan: 'vip', status: 'available', entitlement: 'premiumCarousel' },
   { id: 'typography', label: 'Tipografia avançada', plan: 'vip', status: 'soon', entitlement: 'typographyAdvanced' },
   { id: 'effects', label: 'Efeitos e animações exclusivos', plan: 'vip', status: 'soon', entitlement: 'effectsPremium' },
   { id: 'presets', label: 'Presets personalizados', plan: 'vip', status: 'soon', entitlement: 'presets' },

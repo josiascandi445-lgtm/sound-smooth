@@ -83,3 +83,23 @@ values ('vip','month','sandbox','pro_...','pri_...','5.99', true),
 - **Planos**: só mostra o VIP Mensal; o VIP Anual continua inativo. Funcionalidades ainda inexistentes aparecem como «Em breve» (`shared/features.ts`).
 - **Diagnóstico**: `GET /api/status` devolve apenas booleanos (variáveis presentes, Auth acessível, tabelas legíveis, `migrationsApplied`). Nunca devolve valores de segredos. Se o perfil aparecer vazio, abra este endpoint: o mais provável é faltarem as migrações `0001` e `0002` ou a chave `sb_secret_…` estar a ser enviada em `Authorization` por uma versão antiga.
 - **Testes**: `npm test` (80 testes de backend/lógica) e, localmente, um harness Playwright com `/api` simulado (desktop 1440, tablet 820, telemóvel 390): sem scroll horizontal, navegação, estados da conta, gating do admin, folha do telemóvel.
+
+## Sessão: como é decidido que a sessão terminou (correção do "sessão expirada" após login)
+
+Causa encontrada na análise do código: `/api/me` tratava **qualquer** falha do Supabase Auth (5xx, 429, rede, chave de API do servidor recusada) como "token inválido" e devolvia 401, e o frontend terminava a sessão de imediato. Agora:
+
+| Situação no servidor | `/api/me` | Frontend |
+|---|---|---|
+| Supabase recusa o token (JWT inválido/expirado) | 401 `session_expired` + `reason` | tenta renovar com o refresh token; só se este for recusado termina a sessão |
+| Token acabado de emitir e mesmo assim recusado | 401 | **mantém** a sessão e mostra erro com código (problema de servidor, não de sessão) |
+| Auth indisponível, 429, 5xx, chave de API do servidor recusada | 503 `auth_unavailable` + `reason` | mantém a sessão, mostra erro com «Tentar novamente» |
+| Email por confirmar | 403 `email_not_confirmed` | erro explícito |
+
+O refresh token só termina a sessão local se o Supabase o recusar de facto (400/401/403); 429, 5xx e falhas de rede mantêm a sessão e repetem a tentativa. O estado de autenticação é explícito: `checking` → `authenticated` | `anonymous` | `recovering`.
+
+Se o problema persistir na sua instalação, o ecrã da conta mostra o código técnico (`token_recusado:…`, `server_api_key_rejected`, `auth_http_5xx`…), sem segredos. `server_api_key_rejected` significa que `SUPABASE_ANON_KEY` no Cloudflare não corresponde ao projeto.
+
+## Novidades de interface
+
+- Página inicial editorial (estado vazio do editor), histórico local de músicas (só metadados + miniatura, no navegador), navegação inferior flutuante no telemóvel.
+- **Vista cinema (VIP)**: carrossel animado na lista de Músicas, permissão `premiumCarousel` validada pelo backend (`/api/me` → `entitlements.features`). No FREE aparece bloqueada e leva ao plano.

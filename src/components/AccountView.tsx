@@ -1,14 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FEATURE_CATALOG } from '../../shared/features';
 import { validateName } from '../../shared/accounts';
-import { LYRIC_EFFECTS } from '../lib/effects';
-import { fontById } from '../lib/fonts';
 import { signOut } from '../saas/auth';
 import { getBillingConfig, openPortal, startCheckout, type BillingConfig } from '../saas/paddle';
 import { home, type Route } from '../saas/router';
 import type { Session } from '../saas/session';
-import { NIAlert, NICheck, NIClock, NIOut } from './NavIcons';
-import { Avatar, type EditorState } from './Shell';
+import { NIAlert, NIArrow, NICard, NICheck, NIClock, NICrown, NIGear, NIOut } from './NavIcons';
+import { Avatar, StyleControls, type EditorState } from './Shell';
 
 interface Tx { paddle_transaction_id: string; status: string; origin: string | null; amount: string | null; currency_code: string | null; occurred_at: string }
 type Identity = { name: string | null; email: string | null } | null;
@@ -69,7 +67,7 @@ export function AccountView({ route, session, identity, accessToken, onChanged, 
       {loading && <Banner kind="info" icon={<NIClock />}>A carregar os dados da conta…</Banner>}
       {session.state === 'error' && (
         <Banner kind="err" icon={<NIAlert />} action={<button type="button" className="btn small" onClick={onChanged}>Tentar novamente</button>}>
-          Não foi possível comunicar com o servidor. Os dados abaixo podem estar incompletos.
+          Não foi possível confirmar a sessão com o servidor. A sua sessão foi mantida e os dados abaixo podem estar incompletos.{session.errorCode ? ` (código: ${session.errorCode})` : ''}
         </Banner>
       )}
       {session.state === 'degraded' && (
@@ -121,30 +119,27 @@ function Overview({ session, identity, txs, loading, onGo }: { session: Session;
         </div>
       </section>
 
-      <div className="cards">
-        <section className="card">
-          <h2>Plano</h2>
-          <strong className="big">{vip ? 'VIP' : 'FREE'}</strong>
-          <p className="mut">{vip ? (session.vipSource === 'manual' ? 'Concedido pela equipa.' : 'Todos os recursos VIP disponíveis.') : 'Recursos gratuitos. Veja o que o VIP acrescenta.'}</p>
-          <button type="button" className="link" onClick={() => onGo('/conta/plano')}>Ver plano</button>
-        </section>
-        <section className="card">
-          <h2>Subscrição</h2>
-          {sub ? (
-            <>
-              <strong className="big">{STATUS[sub.status] ?? sub.status}</strong>
-              <p className="mut">{sub.cancelAtPeriodEnd ? 'Termina em' : 'Renova em'} {fmtDate(sub.currentPeriodEnd)}</p>
-            </>
-          ) : (<><strong className="big">Sem subscrição</strong><p className="mut">Não existe nenhuma subscrição ativa.</p></>)}
-          <button type="button" className="link" onClick={() => onGo('/conta/pagamentos')}>Pagamentos</button>
-        </section>
-        <section className="card">
-          <h2>Último pagamento</h2>
-          {txs === null ? <p className="mut">A carregar…</p> : last ? (
-            <><strong className="big">{fmtMoney(last.amount, last.currency_code)}</strong><p className="mut">{fmtDate(last.occurred_at)}</p></>
-          ) : (<><strong className="big">—</strong><p className="mut">Sem pagamentos registados.</p></>)}
-          <button type="button" className="link" onClick={() => onGo('/conta/pagamentos')}>Histórico</button>
-        </section>
+      <div className="rows">
+        <button type="button" className="row-i" onClick={() => onGo('/conta/plano')}>
+          <span className="row-ic"><NICrown /></span>
+          <span className="row-tx"><b>Plano</b><small>{vip ? (session.vipSource === 'manual' ? 'VIP concedido pela equipa' : 'VIP Mensal · todos os recursos VIP') : 'FREE · veja o que o VIP acrescenta'}</small></span>
+          <NIArrow />
+        </button>
+        <button type="button" className="row-i" onClick={() => onGo('/conta/plano')}>
+          <span className="row-ic"><NIClock /></span>
+          <span className="row-tx"><b>Subscrição</b><small>{sub ? `${STATUS[sub.status] ?? sub.status} · ${sub.cancelAtPeriodEnd ? 'termina em' : 'renova em'} ${fmtDate(sub.currentPeriodEnd)}` : 'Sem subscrição ativa'}</small></span>
+          <NIArrow />
+        </button>
+        <button type="button" className="row-i" onClick={() => onGo('/conta/pagamentos')}>
+          <span className="row-ic"><NICard /></span>
+          <span className="row-tx"><b>Pagamentos</b><small>{txs === null ? 'A carregar…' : last ? `Último: ${fmtMoney(last.amount, last.currency_code)} em ${fmtDate(last.occurred_at)}` : 'Sem pagamentos registados'}</small></span>
+          <NIArrow />
+        </button>
+        <button type="button" className="row-i" onClick={() => onGo('/conta/definicoes')}>
+          <span className="row-ic"><NIGear /></span>
+          <span className="row-tx"><b>Definições</b><small>Nome, preferências do editor e sessão</small></span>
+          <NIArrow />
+        </button>
       </div>
 
       <section className="strip">
@@ -290,7 +285,6 @@ function Settings({ identity, accessToken, onChanged, ed }: { identity: Identity
     } catch { setMsg({ k: 'err', t: 'Não foi possível guardar o nome. Tente novamente.' }); }
     setBusy(false);
   }
-  const fx = LYRIC_EFFECTS.find((e) => e.id === ed.effect)?.label ?? ed.effect;
   return (
     <>
       <h1 className="h1">Definições</h1>
@@ -305,12 +299,8 @@ function Settings({ identity, accessToken, onChanged, ed }: { identity: Identity
       </section>
       <section className="card wide">
         <h2>Preferências do editor</h2>
-        <dl className="kv">
-          <dt>Tipografia</dt><dd>{fontById(ed.fontId).label}</dd>
-          <dt>Estilo da legenda</dt><dd>{fx}</dd>
-          <dt>Layout</dt><dd>Layout {ed.layout === 1 ? '01' : '02'}</dd>
-        </dl>
-        <p className="mut">Guardadas automaticamente na sua conta e aplicadas sempre que inicia sessão. Altere-as no editor.</p>
+        <StyleControls ed={ed} />
+        <p className="mut small-t">Guardadas automaticamente na sua conta e aplicadas sempre que inicia sessão. As opções disponíveis dependem do seu plano.</p>
         <div className="acts"><button type="button" className="btn" onClick={home}>Abrir o editor</button></div>
       </section>
       <section className="card wide">

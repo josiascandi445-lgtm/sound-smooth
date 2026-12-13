@@ -7,8 +7,8 @@ export interface AuthSession { accessToken: string; refreshToken: string; expire
 interface Cfg { enabled: boolean; url?: string; anonKey?: string }
 
 const KEY = 'ss-auth';
-type State = { session: AuthSession | null; ready: boolean; enabled: boolean };
-let state: State = { session: null, ready: false, enabled: false };
+type State = { session: AuthSession | null; ready: boolean; enabled: boolean; recovering: boolean; expired: boolean };
+let state: State = { session: null, ready: false, enabled: false, recovering: false, expired: false };
 const subs = new Set<() => void>();
 const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
 
@@ -17,13 +17,14 @@ async function config(): Promise<Cfg> {
   if (cfg) return cfg;
   try {
     const r = await fetch('/api/auth/config');
-    cfg = r.ok && (r.headers.get('content-type') ?? '').includes('json') ? ((await r.json()) as Cfg) : { enabled: false };
-  } catch { cfg = { enabled: false }; }
+    if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) cfg = (await r.json()) as Cfg;
+    else return { enabled: false }; // não guarda a falha: a próxima chamada tenta de novo
+  } catch { return { enabled: false }; }
   return cfg;
 }
 
 export class AuthError extends Error {
-  constructor(public code: string, message: string) { super(message); }
+  constructor(public code: string, message: string, public httpStatus = 0) { super(message); }
 }
 const MESSAGES: Record<string, string> = {
   invalid_credentials: 'Email ou palavra-passe incorretos.',
@@ -53,7 +54,7 @@ async function call(path: string, init: { method?: string; body?: unknown; token
   const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   if (!r.ok) {
     const code = String(data.error_code ?? data.code ?? data.error ?? 'error');
-    throw new AuthError(code, MESSAGES[code] ?? 'Não foi possível concluir o pedido. Tente novamente.');
+    throw new AuthError(code, MESSAGES[code] ?? 'Não foi possível concluir o pedido. Tente novamente.', r.status);
   }
   return data;
 }
@@ -68,7 +69,10 @@ function toSession(d: Record<string, unknown>): AuthSession | null {
 function persist(s: AuthSession | null) {
   try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch { /* sem armazenamento: a sessão dura só esta página */ }
 }
-function apply(s: AuthSession | null) { persist(s); set({ session: s }); schedule(); }
+let lastIssued = 0;
+/** há quanto tempo (ms) o token atual foi emitido neste separador (Infinity se veio do armazenamento) */
+export const tokenAgeMs = () => (lastIssued ? Date.now() - lastIssued : Infinity);
+function apply(s: AuthSession | null) { if (s && s.accessToken !== state.session?.accessToken) lastIssued = Date.now(); persist(s); set({ session: s, recovering: false, ...(s ? { expired: false } : {}) }); schedule(); }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 function schedule() {
@@ -79,18 +83,37 @@ function schedule() {
   timer = setTimeout(() => { void refresh(); }, ms);
 }
 
-async function refresh(): Promise<void> {
+/** O refresh token foi mesmo recusado (e não apenas houve falha de rede, 429 ou 5xx)? */
+const definitiveRefreshFailure = (e: unknown) =>
+  e instanceof AuthError && (e.httpStatus === 400 || e.httpStatus === 401 || e.httpStatus === 403) &&
+  !['over_request_rate_limit', 'not_configured'].includes(e.code);
+
+let inflight: Promise<'refreshed' | 'rejected' | 'error'> | null = null;
+/**
+ * Renova a sessão com o refresh token. 'rejected' = o Supabase recusou o refresh token (sessão realmente inválida,
+ * a sessão local é terminada); 'error' = falha temporária (a sessão local é mantida e tenta-se de novo mais tarde).
+ */
+export function refreshNow(): Promise<'refreshed' | 'rejected' | 'error'> {
+  if (inflight) return inflight;
   const s = state.session;
-  if (!s) return;
-  try {
-    const next = toSession(await call('/token?grant_type=refresh_token', { body: { refresh_token: s.refreshToken } }));
-    apply(next);
-  } catch (e) {
-    // token recusado (revogado/conta suspensa): termina a sessão; falha de rede: tenta mais tarde
-    if (e instanceof AuthError && e.code !== 'not_configured') apply(null);
-    else { clearTimeout(timer); timer = setTimeout(() => { void refresh(); }, 30_000); }
-  }
+  if (!s) return Promise.resolve('rejected');
+  set({ recovering: true });
+  inflight = (async () => {
+    try {
+      const next = toSession(await call('/token?grant_type=refresh_token', { body: { refresh_token: s.refreshToken } }));
+      if (!next) throw new AuthError('bad_response', 'Resposta inesperada.', 500);
+      apply(next);
+      return 'refreshed' as const;
+    } catch (e) {
+      if (definitiveRefreshFailure(e)) { apply(null); set({ expired: true }); return 'rejected' as const; }
+      set({ recovering: false });
+      clearTimeout(timer); timer = setTimeout(() => { void refresh(); }, 30_000);
+      return 'error' as const;
+    } finally { inflight = null; }
+  })();
+  return inflight;
 }
+async function refresh(): Promise<void> { await refreshNow(); }
 
 /** Lê tokens devolvidos nos links do email (confirmação / recuperação) e limpa o URL. */
 function consumeHash(): { type: string | null; error: string | null } {
@@ -170,5 +193,7 @@ export async function updatePassword(password: string): Promise<void> {
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export function useAuth() {
   const st = useSyncExternalStore(subscribe, () => state);
-  return { session: st.session, accessToken: st.session?.accessToken ?? null, ready: st.ready, enabled: st.enabled };
+  // estado de autenticação explícito: checking → (authenticated | anonymous); recovering enquanto renova o token
+  const status = !st.ready ? 'checking' : st.recovering ? 'recovering' : st.session ? 'authenticated' : 'anonymous';
+  return { session: st.session, accessToken: st.session?.accessToken ?? null, ready: st.ready, enabled: st.enabled, expired: st.expired, status } as const;
 }

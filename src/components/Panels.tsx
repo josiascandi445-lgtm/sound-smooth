@@ -7,36 +7,97 @@ import { FORMAT_LABEL } from '../lib/audioFormats';
 import { IconClose, IconTrash, IconUpload } from './Icons';
 import type { Entitlements } from '../saas/plans';
 import { LYRIC_FONTS } from '../lib/fonts';
+import { Carousel } from './Carousel';
+import type { HistoryItem } from '../lib/history';
 import { lyricsQuality, resetLineEstimate, setWordTime, withWordTimings, wordsFor } from '../lib/wordSync';
 
-export function QueuePanel({ p, onAdd, onClose }: { p: Player; onAdd: () => void; onClose: () => void }) {
+export function QueuePanel({ p, ent, onAdd, onUpgrade, onClose }: { p: Player; ent: Entitlements; onAdd: () => void; onUpgrade: () => void; onClose: () => void }) {
+  const vip = ent.features.premiumCarousel;
+  const [view, setView] = useState<'list' | 'cinema'>(() => { try { return localStorage.getItem('ss-queue-view') === 'cinema' ? 'cinema' : 'list'; } catch { return 'list'; } });
+  const [sel, setSel] = useState(Math.max(0, p.index));
+  useEffect(() => { setSel((s) => Math.min(Math.max(0, s), Math.max(0, p.tracks.length - 1))); }, [p.tracks.length]);
+  useEffect(() => { if (p.index >= 0) setSel(p.index); }, [p.index]);
+  const show = vip && view === 'cinema' && p.tracks.length > 0;
+  const setV = (v: 'list' | 'cinema') => { setView(v); try { localStorage.setItem('ss-queue-view', v); } catch { /* ignora */ } };
   return (
-    <aside className="panel" aria-label="Músicas">
+    <aside className={`panel ${show ? 'wide' : ''}`} aria-label="Músicas">
       <header>
         <h2>Músicas</h2>
         <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
       </header>
       <button type="button" className="btn primary wide" onClick={onAdd}><IconUpload /> Adicionar música</button>
-      <p className="hint">Formatos: {FORMAT_LABEL}.</p>
-      <ul className="queue">
-        {p.tracks.map((t, i) => (
-          <li key={t.id} className={i === p.index ? 'on' : ''}>
-            <button type="button" className="q-main" onClick={() => p.playIndex(i)}>
-              {t.cover ? <img src={t.cover} alt="" /> : <img className="sym" src="/logo.png" alt="" />}
-              <span>
-                <b>{t.title}</b>
-                <small>
-                  {t.artist || 'Artista desconhecido'}
-                  {t.error ? ' · erro' : t.lookup === 'loading' ? ' · a procurar…' : ''}
-                </small>
-              </span>
-            </button>
-            <button type="button" className="ghost" aria-label={`Remover ${t.title}`} onClick={() => p.removeTrack(t.id)}>
-              <IconTrash />
-            </button>
-          </li>
-        ))}
-      </ul>
+      {p.tracks.length > 1 && (
+        <div className="row center">
+          <div className="seg" role="group" aria-label="Vista">
+            <button type="button" className={view === 'list' || !vip ? 'on' : ''} aria-pressed={view === 'list' || !vip} onClick={() => setV('list')}>Lista</button>
+            <button type="button" className={vip && view === 'cinema' ? 'on' : ''} aria-pressed={vip && view === 'cinema'} onClick={() => (vip ? setV('cinema') : onUpgrade())}>Cinema{!vip && <span className="soon" style={{ marginLeft: 6 }}>VIP</span>}</button>
+          </div>
+        </div>
+      )}
+      {show ? (
+        <>
+          <Carousel
+            label="Músicas em vista cinema"
+            active={Math.min(sel, p.tracks.length - 1)}
+            onSelect={setSel}
+            onActivate={(i) => p.playIndex(i)}
+            playing={p.playing}
+            items={p.tracks.map((t) => ({ id: t.id, title: t.title, subtitle: t.artist || 'Artista desconhecido', cover: t.cover, color: t.palette[0] ?? '#8b5cf6' }))}
+          />
+          <p className="hint">Setas ou arrastar para navegar · clique no cartão central (ou Enter) para reproduzir.</p>
+        </>
+      ) : (
+        <>
+          <p className="hint">Formatos: {FORMAT_LABEL}.</p>
+          <ul className="queue">
+            {p.tracks.map((t, i) => (
+              <li key={t.id} className={i === p.index ? 'on' : ''}>
+                <button type="button" className="q-main" onClick={() => p.playIndex(i)}>
+                  {t.cover ? <img src={t.cover} alt="" /> : <img className="sym" src="/logo.png" alt="" />}
+                  <span>
+                    <b>{t.title}</b>
+                    <small>
+                      {t.artist || 'Artista desconhecido'}
+                      {t.error ? ' · erro' : t.lookup === 'loading' ? ' · a procurar…' : ''}
+                    </small>
+                  </span>
+                </button>
+                <button type="button" className="ghost" aria-label={`Remover ${t.title}`} onClick={() => p.removeTrack(t.id)}>
+                  <IconTrash />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </aside>
+  );
+}
+
+export function HistoryPanel({ items, onAdd, onClear, onClose }: { items: HistoryItem[]; onAdd: () => void; onClear: () => void; onClose: () => void }) {
+  const fmt = (t: number) => new Date(t).toLocaleDateString('pt-PT', { day: '2-digit', month: 'short' });
+  return (
+    <aside className="panel" aria-label="Histórico">
+      <header>
+        <h2>Histórico</h2>
+        <button type="button" className="ghost" aria-label="Fechar" onClick={onClose}><IconClose /></button>
+      </header>
+      <p className="hint">As músicas que carregou neste navegador. Só guardamos o título, o artista e uma miniatura da capa; o ficheiro de áudio nunca sai do seu dispositivo.</p>
+      {items.length === 0 ? (
+        <p className="hint">Ainda não carregou nenhuma música.</p>
+      ) : (
+        <ul className="queue">
+          {items.map((h) => (
+            <li key={h.key}>
+              <button type="button" className="q-main" onClick={onAdd} title="Selecionar o ficheiro para retomar">
+                {h.cover ? <img src={h.cover} alt="" /> : <img className="sym" src="/logo.png" alt="" />}
+                <span><b>{h.title}</b><small>{h.artist || 'Artista desconhecido'} · {fmt(h.at)}</small></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {items.length > 0 && <button type="button" className="btn wide" onClick={onClear}>Limpar histórico</button>}
     </aside>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { buildEntitlements, type Entitlements } from '../../shared/entitlements';
 import { FREE_FALLBACK } from './plans';
+import { refreshNow, tokenAgeMs } from './auth';
 
 export interface SessionUser { id: string; email: string | null; name: string | null }
 
@@ -18,6 +19,8 @@ export type SessionState = 'loading' | 'ready' | 'degraded' | 'error' | 'expired
 export interface Session {
   /** estado da comunicação com /api/me */
   state: SessionState;
+  /** código técnico (sem segredos) quando state='error', para diagnóstico */
+  errorCode: string | null;
   user: SessionUser | null;
   role: string | null;
   status: 'active' | 'suspended';
@@ -28,7 +31,7 @@ export interface Session {
   reload: () => void;
 }
 
-const BASE: Omit<Session, 'reload'> = { state: 'loading', user: null, role: null, status: 'active', vipSource: 'none', entitlements: FREE_FALLBACK, subscription: null, loading: true };
+const BASE: Omit<Session, 'reload'> = { state: 'loading', errorCode: null, user: null, role: null, status: 'active', vipSource: 'none', entitlements: FREE_FALLBACK, subscription: null, loading: true };
 
 /**
  * Sessão da aplicação. O plano vem sempre de /api/me (o backend decide, com o token do utilizador).
@@ -43,20 +46,30 @@ export function useSession(accessToken: string | null, authReady: boolean): Sess
     if (!authReady) return;
     let alive = true;
     (async () => {
-      let next: Partial<Omit<Session, 'reload'>> = { state: 'ready', user: null, role: null, status: 'active', vipSource: 'none', entitlements: FREE_FALLBACK, subscription: null };
+      let next: Partial<Omit<Session, 'reload'>> = { state: 'ready', errorCode: null, user: null, role: null, status: 'active', vipSource: 'none', entitlements: FREE_FALLBACK, subscription: null };
       if (accessToken) setState((s) => ({ ...s, state: 'loading' }));
       try {
-        const r = await fetch('/api/me', { headers: { accept: 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) } });
+        const r = await fetch('/api/me', { cache: 'no-store', headers: { accept: 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) } });
         if (r.status === 401 && accessToken) {
-          next.state = 'expired'; // o token deixou de ser válido: o frontend pede novo início de sessão
+          const code = ((await r.json().catch(() => ({}))) as { reason?: string }).reason ?? 'rejected';
+          if (tokenAgeMs() < 60_000) {
+            // token acabado de emitir e mesmo assim recusado: é um problema do servidor, não uma sessão expirada → mantém a sessão
+            next.state = 'error'; next.errorCode = `token_recusado:${code}`;
+          } else {
+            const res = await refreshNow(); // tenta renovar; se renovar, o efeito volta a correr com o novo token
+            if (res === 'refreshed') return;
+            next.state = res === 'rejected' ? 'expired' : 'error';
+            if (res === 'error') next.errorCode = 'refresh_indisponivel';
+          }
         } else if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
           const d = (await r.json()) as Partial<Session> & { degraded?: string | null };
           next = { state: d.degraded ? 'degraded' : 'ready', user: d.user ?? null, role: d.role ?? null, status: d.status ?? 'active', vipSource: d.vipSource ?? 'none', entitlements: d.entitlements ?? FREE_FALLBACK, subscription: d.subscription ?? null };
         } else if (accessToken) {
-          next.state = 'error'; // resposta inesperada (ex.: Functions indisponíveis)
+          next.state = 'error'; // 503 auth_unavailable, 403 email por confirmar, Functions indisponíveis…
+          next.errorCode = ((await r.json().catch(() => ({}))) as { error?: string; reason?: string }).reason ?? `http_${r.status}`;
         }
       } catch {
-        if (accessToken) next.state = 'error'; // sem rede / sem backend
+        if (accessToken) { next.state = 'error'; next.errorCode = 'sem_rede'; } // sem rede / sem backend
       }
       if (import.meta.env.DEV) {
         try {

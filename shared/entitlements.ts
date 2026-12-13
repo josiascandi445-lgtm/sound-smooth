@@ -13,6 +13,8 @@ export interface PlanFeatures {
   effectsPremium: boolean;
   presets: boolean;
   premiumLayouts: boolean;
+  /** vista cinema: carrossel animado das músicas */
+  premiumCarousel: boolean;
 }
 
 export interface PlanLimits {
@@ -40,12 +42,12 @@ export const DEFAULT_PLANS: Record<PlanId, PlanConfig> = {
   free: {
     id: 'free',
     limits: { maxProjects: 3, exportQualities: [720, 1080], pastDueGraceDays: 0, deletedRetentionDays: 0 },
-    features: { wordEditor: false, typographyAdvanced: false, effectsPremium: false, presets: false, premiumLayouts: false },
+    features: { wordEditor: false, typographyAdvanced: false, effectsPremium: false, presets: false, premiumLayouts: false, premiumCarousel: false },
   },
   vip: {
     id: 'vip',
     limits: { maxProjects: 30, exportQualities: [720, 1080], pastDueGraceDays: 5, deletedRetentionDays: 30 },
-    features: { wordEditor: true, typographyAdvanced: true, effectsPremium: true, presets: true, premiumLayouts: true },
+    features: { wordEditor: true, typographyAdvanced: true, effectsPremium: true, presets: true, premiumLayouts: true, premiumCarousel: true },
   },
 };
 

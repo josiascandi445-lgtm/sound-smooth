@@ -10,9 +10,9 @@ test('catálogo: toda a funcionalidade VIP aponta para uma permissão real do ba
     assert.equal(DEFAULT_PLANS.free.features[f.entitlement!], false, `${f.id} não pode estar no FREE`);
   }
 });
-test('catálogo: só o editor palavra a palavra é anunciado como disponível no VIP (o resto ainda não existe)', () => {
+test('catálogo: só o editor palavra a palavra e a vista cinema são anunciados como disponível no VIP (o resto ainda não existe)', () => {
   const vipAvail = FEATURE_CATALOG.filter((f) => f.plan === 'vip' && f.status === 'available').map((f) => f.id);
-  assert.deepEqual(vipAvail, ['word-editor']);
+  assert.deepEqual(vipAvail, ['word-editor', 'cinema']);
 });
 test('catálogo: ids únicos', () => {
   assert.equal(new Set(FEATURE_CATALOG.map((f) => f.id)).size, FEATURE_CATALOG.length);
