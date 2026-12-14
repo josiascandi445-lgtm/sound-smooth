@@ -70,7 +70,7 @@ export async function startCheckout(accessToken: string, interval: 'month' | 'ye
     headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
     body: JSON.stringify({ interval }),
   });
-  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'checkout_failed');
+  if (!r.ok) throw await billingError(r, 'checkout_failed');
   const { transactionId } = (await r.json()) as { transactionId: string };
   const paddle = await init(cfg);
   onCompleted = () => { void waitForVip(accessToken).then((ok) => ok && onPaid()); };
@@ -84,7 +84,54 @@ export async function openPortal(accessToken: string, intent: 'overview' | 'canc
     headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
     body: JSON.stringify({ intent }),
   });
-  if (!r.ok) throw new Error('portal_failed');
+  if (!r.ok) throw await billingError(r, 'portal_failed');
   const { url } = (await r.json()) as { url: string };
   window.open(url, '_blank', 'noopener');
+}
+
+/* ------------------------- erros de pagamento legíveis ------------------------- */
+
+export interface BillingReason { kind: string; status: number; code: string; requestId?: string }
+
+export class BillingError extends Error {
+  constructor(message: string, public httpStatus: number, public reason?: BillingReason) { super(message); this.name = 'BillingError'; }
+}
+
+async function billingError(r: Response, fallback: string): Promise<BillingError> {
+  const b = (await r.json().catch(() => ({}))) as { error?: string; reason?: BillingReason };
+  return new BillingError(b.error ?? fallback, r.status, b.reason);
+}
+
+/** Texto para o utilizador. Mostra sempre o código real; só afirma uma causa quando o código a identifica. */
+export function explainBillingError(e: unknown, what: 'checkout' | 'portal' = 'checkout'): string {
+  const act = what === 'checkout' ? 'iniciar o pagamento' : 'abrir o portal de pagamentos';
+  if (!(e instanceof BillingError)) {
+    if (e instanceof Error && e.message === 'billing_disabled') return 'Os pagamentos ainda não estão ativos.';
+    return `Não foi possível ${act}.`;
+  }
+  const code = e.reason ? `${e.reason.status ? `${e.reason.status} ` : ''}${e.reason.code}` : e.message;
+  const tail = ` (código: ${code}${e.reason?.requestId ? `, pedido ${e.reason.requestId}` : ''})`;
+  switch (e.message) {
+    case 'price_not_configured': return 'O preço do VIP ainda não está configurado.' + tail;
+    case 'already_vip': return 'A sua conta já tem o plano VIP.';
+    case 'account_suspended': return 'A conta está suspensa.';
+    case 'no_customer': return 'Ainda não existe nenhum pagamento associado à conta.';
+    case 'not_configured': return 'Os pagamentos não estão configurados no servidor.' + tail;
+    case 'auth_required': return 'A sessão terminou. Inicie sessão e tente de novo.';
+  }
+  const rs = e.reason;
+  if (!rs) return `Não foi possível ${act}.` + tail;
+  if (rs.code === 'transaction_default_checkout_url_not_set') return 'A Paddle recusou: falta definir o "Default payment link" nas definições de checkout.' + tail;
+  if (rs.code === 'transaction_checkout_url_domain_is_not_approved') return 'A Paddle recusou: o domínio do site ainda não está aprovado nas definições de checkout.' + tail;
+  switch (rs.kind) {
+    case 'configuration': return 'Configuração dos pagamentos incorreta no servidor (chave da Paddle).' + tail;
+    case 'authentication': return 'A Paddle não aceitou a chave de API do servidor.' + tail;
+    case 'permission': return 'A chave de API da Paddle não tem permissões para esta operação.' + tail;
+    case 'not_found': return what === 'checkout' ? 'A Paddle não encontrou o preço configurado nesta conta Sandbox.' + tail : 'A Paddle não encontrou o cliente ou a subscrição.' + tail;
+    case 'validation': return 'A Paddle recusou os dados do pedido.' + tail;
+    case 'rate_limit': return 'Demasiados pedidos à Paddle. Tente daqui a pouco.' + tail;
+    case 'network': return 'O servidor não conseguiu contactar a Paddle.' + tail;
+    case 'server': return 'A Paddle está com problemas neste momento.' + tail;
+    default: return `Não foi possível ${act}.` + tail;
+  }
 }

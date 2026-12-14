@@ -13,35 +13,132 @@ export interface PaddleApiConfig {
 
 export const paddleBaseUrl = (env: PaddleEnvName) => (env === 'live' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com');
 
+/** Categoria do erro, para a interface e os logs distinguirem a origem sem adivinhar a causa. */
+export type PaddleErrorKind =
+  | 'configuration' // chave no ambiente errado/mal formada, link de pagamento ou domínio por aprovar
+  | 'authentication' // 401: chave inválida
+  | 'permission' // 403: chave sem permissões
+  | 'not_found' // 404: preço, cliente ou subscrição inexistente nesta conta/ambiente
+  | 'validation' // 400/422: pedido recusado por dados inválidos
+  | 'rate_limit' // 429
+  | 'server' // 5xx da Paddle
+  | 'network' // sem resposta da Paddle
+  | 'unknown';
+
+export interface PaddleFieldError { field: string; detail: string }
+
 export class PaddleApiError extends Error {
-  constructor(public status: number, public code: string | undefined, message: string) {
+  readonly kind: PaddleErrorKind;
+  constructor(
+    public status: number,
+    public code: string | undefined,
+    message: string,
+    public meta: { requestId?: string; fieldErrors?: PaddleFieldError[]; kind?: PaddleErrorKind } = {},
+  ) {
     super(message);
+    this.name = 'PaddleApiError';
+    this.kind = meta.kind ?? classifyPaddleError(status, code);
   }
 }
 
-/** Chaves de API trazem `sdbx_` (sandbox) ou `live_`. Impede usar uma chave no ambiente errado. */
+/** Códigos da Paddle que indicam configuração da conta (não do pedido). Documentados pela Paddle. */
+const CONFIG_CODES = /^(transaction_default_checkout_url_not_set|transaction_checkout_url_domain_is_not_approved|api_key_env_mismatch|api_key_malformed)$/;
+
+export function classifyPaddleError(status: number, code?: string): PaddleErrorKind {
+  if (code && CONFIG_CODES.test(code)) return 'configuration';
+  if (code === 'network_error') return 'network';
+  if (status === 401) return 'authentication';
+  if (status === 403) return 'permission';
+  if (status === 404) return 'not_found';
+  if (status === 429) return 'rate_limit';
+  if (status === 400 || status === 422) return 'validation';
+  if (status >= 500) return 'server';
+  return 'unknown';
+}
+
+/** Remove de qualquer texto o que não pode ir para logs: chaves, tokens, e-mails e identificadores de utilizador. */
+export function sanitizeForLog(text: string, max = 300): string {
+  return text
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redigido]')
+    .replace(/\bpdl_[A-Za-z0-9_]+/g, '[chave]')
+    .replace(/\b(?:live|test)_[A-Za-z0-9]{16,}\b/g, '[token]')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .slice(0, max);
+}
+
+export interface PaddleFailure {
+  /** linha estruturada para os logs do servidor (já sanitizada) */
+  log: { status: number; code: string; kind: PaddleErrorKind; detail: string; requestId?: string; fields?: PaddleFieldError[]; errorName?: string };
+  /** o que pode seguir para o browser: só códigos, nunca texto livre da Paddle */
+  reason: { kind: PaddleErrorKind; status: number; code: string; requestId?: string };
+}
+
+export function describePaddleFailure(e: unknown): PaddleFailure {
+  if (e instanceof PaddleApiError) {
+    const code = e.code ?? 'unknown';
+    const requestId = e.meta.requestId ? sanitizeForLog(e.meta.requestId, 80) : undefined;
+    return {
+      log: {
+        status: e.status, code, kind: e.kind, detail: sanitizeForLog(e.message), requestId,
+        fields: e.meta.fieldErrors?.slice(0, 10).map((f) => ({ field: sanitizeForLog(f.field, 80), detail: sanitizeForLog(f.detail, 200) })),
+      },
+      reason: { kind: e.kind, status: e.status, code, requestId },
+    };
+  }
+  const name = e instanceof Error ? e.name : typeof e;
+  return {
+    log: { status: 0, code: 'internal_error', kind: 'unknown', detail: sanitizeForLog(e instanceof Error ? e.message : String(e)), errorName: name },
+    reason: { kind: 'unknown', status: 0, code: 'internal_error' },
+  };
+}
+
+/** Chaves de API trazem `sdbx` (sandbox) ou `live`. Impede usar uma chave no ambiente errado ou colada com espaços. */
 export function assertKeyMatchesEnv(env: PaddleEnvName, apiKey: string): void {
+  if (apiKey !== apiKey.trim() || /\s/.test(apiKey)) {
+    throw new PaddleApiError(0, 'api_key_malformed', 'PADDLE_API_KEY contém espaços ou quebras de linha (volte a colar só a chave).');
+  }
   const isSandboxKey = apiKey.includes('_sdbx_');
   const isLiveKey = apiKey.includes('_live_');
-  if (env === 'sandbox' && !isSandboxKey) throw new Error('PADDLE_API_KEY não é uma chave sandbox (esperado "sdbx").');
-  if (env === 'live' && !isLiveKey) throw new Error('PADDLE_API_KEY não é uma chave live (esperado "live").');
+  if (env === 'sandbox' && !isSandboxKey) {
+    throw new PaddleApiError(0, 'api_key_env_mismatch', 'PADDLE_API_KEY não é uma chave sandbox (esperado "sdbx"). Não use o token de cliente nem uma chave live.');
+  }
+  if (env === 'live' && !isLiveKey) {
+    throw new PaddleApiError(0, 'api_key_env_mismatch', 'PADDLE_API_KEY não é uma chave live (esperado "live").');
+  }
+}
+
+interface PaddleErrorBody {
+  data?: unknown;
+  error?: { code?: string; detail?: string; errors?: { field?: string; message?: string }[] };
+  meta?: { request_id?: string };
 }
 
 async function call<T>(cfg: PaddleApiConfig, method: string, path: string, body?: unknown): Promise<T> {
   assertKeyMatchesEnv(cfg.env, cfg.apiKey);
   const f = cfg.fetchFn ?? fetch;
-  const res = await f(`${paddleBaseUrl(cfg.env)}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${cfg.apiKey}`, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let json: { data?: T; error?: { code?: string; detail?: string } } = {};
-  try { json = text ? JSON.parse(text) : {}; } catch { /* resposta não JSON */ }
-  if (!res.ok || !json.data) {
-    throw new PaddleApiError(res.status, json.error?.code, json.error?.detail ?? `Paddle API ${res.status}`);
+  let res: Response;
+  try {
+    res = await f(`${paddleBaseUrl(cfg.env)}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${cfg.apiKey}`, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new PaddleApiError(0, 'network_error', `Sem resposta da Paddle (${e instanceof Error ? e.name : 'erro'}).`);
   }
-  return json.data;
+  const text = await res.text().catch(() => '');
+  let parsed: PaddleErrorBody = {};
+  let isJson = true;
+  try { parsed = text ? (JSON.parse(text) as PaddleErrorBody) : {}; } catch { isJson = false; }
+  const requestId = parsed.meta?.request_id;
+  if (!res.ok || !parsed.data) {
+    const fieldErrors = parsed.error?.errors?.map((x) => ({ field: String(x.field ?? ''), detail: String(x.message ?? '') }));
+    const detail = parsed.error?.detail ?? (isJson ? `Paddle API ${res.status}` : `Resposta não JSON da Paddle (${res.status}): ${text.slice(0, 200)}`);
+    const code = parsed.error?.code ?? (res.ok ? 'empty_response' : isJson ? undefined : 'non_json_response');
+    throw new PaddleApiError(res.status, code, detail, { requestId, fieldErrors });
+  }
+  return parsed.data as T;
 }
 
 /**

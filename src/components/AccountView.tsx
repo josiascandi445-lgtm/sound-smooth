@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FEATURE_CATALOG } from '../../shared/features';
 import { validateName } from '../../shared/accounts';
 import { signOut } from '../saas/auth';
-import { getBillingConfig, openPortal, startCheckout, type BillingConfig } from '../saas/paddle';
+import { explainBillingError, getBillingConfig, openPortal, startCheckout, type BillingConfig } from '../saas/paddle';
 import { home, type Route } from '../saas/router';
 import type { Session } from '../saas/session';
 import { NIAlert, NIArrow, NICard, NICheck, NIClock, NICrown, NIGear, NIOut } from './NavIcons';
@@ -179,14 +179,13 @@ function PlanSection({ session, billing, accessToken, onChanged }: { session: Se
       await startCheckout(accessToken, 'month', () => { setMsg({ k: 'ok', t: 'Pagamento confirmado. O plano VIP está ativo.' }); onChanged(); });
       setMsg({ k: 'info', t: 'Conclua o pagamento na janela do checkout. O VIP ativa-se quando o pagamento for confirmado pelo servidor.' });
     } catch (e) {
-      const c = (e as Error).message;
-      setMsg({ k: 'err', t: c === 'already_vip' ? 'Já tem VIP ativo.' : c === 'account_suspended' ? 'A conta está suspensa.' : 'Não foi possível iniciar o checkout. Tente novamente.' });
+      setMsg({ k: 'err', t: explainBillingError(e, 'checkout') });
     }
     setBusy(false);
   }
   async function portal(intent: 'overview' | 'cancel') {
     setMsg(null); setBusy(true);
-    try { await openPortal(accessToken, intent); } catch { setMsg({ k: 'err', t: 'Não foi possível abrir o portal de subscrição.' }); }
+    try { await openPortal(accessToken, intent); } catch (e) { setMsg({ k: 'err', t: explainBillingError(e, 'portal') }); }
     setBusy(false);
   }
 
@@ -245,7 +244,7 @@ function Payments({ session, txs, txError, accessToken }: { session: Session; tx
   const hasSub = !!session.subscription;
   async function portal(intent: 'overview' | 'payment') {
     setErr('');
-    try { await openPortal(accessToken, intent); } catch { setErr('Não foi possível abrir o portal de pagamentos.'); }
+    try { await openPortal(accessToken, intent); } catch (e) { setErr(explainBillingError(e, 'portal')); }
   }
   return (
     <>

@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 // POST /api/billing/portal {intent:'overview'|'cancel'|'payment'} — link temporário do Customer Portal da Paddle.
 // A cancelação é feita no portal; o estado só muda quando o webhook chegar.
-import { createPortalSession, PaddleApiError } from '../../../shared/paddleApi';
+import { createPortalSession, describePaddleFailure } from '../../../shared/paddleApi';
 import { loadAccount } from '../../_lib/account';
 import { json, paddleEnvName, type Env } from '../../_lib/env';
 import { Supabase, eq } from '../../_lib/supabase';
@@ -26,7 +26,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     const url = intent === 'cancel' ? links.cancel : intent === 'payment' ? links.updatePaymentMethod : links.overview;
     return json({ url: url ?? links.overview });
   } catch (e) {
-    console.error('paddle_portal_failed', e instanceof PaddleApiError ? `${e.status}:${e.code}` : String(e));
-    return json({ error: 'portal_failed' }, 502);
+    const f = describePaddleFailure(e);
+    console.error('paddle_portal_failed', JSON.stringify({ ...f.log, env: penv, intent }));
+    return json({ error: 'portal_failed', reason: f.reason }, 502);
   }
 };

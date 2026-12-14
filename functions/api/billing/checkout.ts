@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 // POST /api/billing/checkout {interval:'month'|'year'} — cria a transação no servidor e devolve o id para o Paddle.js.
 // O cliente nunca escolhe preço nem utilizador; abrir o checkout não concede nada (isso só acontece via webhook).
-import { createCheckoutTransaction, PaddleApiError } from '../../../shared/paddleApi';
+import { createCheckoutTransaction, describePaddleFailure } from '../../../shared/paddleApi';
 import { loadAccount } from '../../_lib/account';
 import { json, paddleEnvName, type Env } from '../../_lib/env';
 import { Supabase, eq } from '../../_lib/supabase';
@@ -30,7 +30,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     );
     return json({ transactionId: t.id });
   } catch (e) {
-    console.error('paddle_checkout_failed', e instanceof PaddleApiError ? `${e.status}:${e.code}` : String(e));
-    return json({ error: 'checkout_failed' }, 502);
+    // Registo estruturado e seguro: estado/código/pedido da Paddle, sem chave, tokens, cookies, e-mail nem user_id.
+    const f = describePaddleFailure(e);
+    console.error('paddle_checkout_failed', JSON.stringify({ ...f.log, env: penv, interval: body.interval, priceId: price.paddle_price_id }));
+    // O browser recebe só o código/categoria reais (não uma mensagem genérica que esconde a causa).
+    return json({ error: 'checkout_failed', reason: f.reason }, 502);
   }
 };

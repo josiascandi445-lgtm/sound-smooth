@@ -93,3 +93,21 @@ Cartão de teste da Paddle (ver documentação de test cards). Para cada ponto, 
 - Os endpoints de billing não têm limitação de pedidos; recomenda-se uma regra de rate limiting no Cloudflare.
 - Falta a interface de conta/planos (etapa 4, com o login). Hoje `src/saas/paddle.ts` está pronto mas sem botões, para não haver botões inativos.
 - `functions/_lib/*` e a migração SQL não foram executados contra serviços reais.
+
+## Diagnóstico de erros do checkout e do portal
+
+Quando a Paddle recusa um pedido, o backend deixa de devolver só `checkout_failed`:
+
+- **Resposta ao browser** (`502`): `{"error":"checkout_failed","reason":{"kind","status","code","requestId"}}`. Só códigos, nunca texto livre da Paddle. A interface mostra uma frase em português e o código real.
+- **Log do servidor** (Cloudflare → Pages → Functions → Real-time logs): uma linha `paddle_checkout_failed {…}` (ou `paddle_portal_failed`) com `status`, `code`, `kind`, `detail` sanitizado, `requestId`, `fields` (campos recusados), `env` e `priceId`. Chaves, tokens, e-mails e identificadores de utilizador são removidos antes de escrever.
+
+| `kind` | Origem | Exemplos |
+|---|---|---|
+| `configuration` | configuração da conta ou do servidor | `api_key_env_mismatch`, `api_key_malformed`, `transaction_default_checkout_url_not_set`, `transaction_checkout_url_domain_is_not_approved` |
+| `authentication` | 401, chave não aceite | |
+| `permission` | 403, chave sem permissões | |
+| `not_found` | 404, preço/cliente inexistente nesta conta | |
+| `validation` | 400/422, dados recusados | |
+| `rate_limit`, `server`, `network` | 429, 5xx, sem resposta | `network_error`, `non_json_response` |
+
+A mensagem "falta o Default payment link" só aparece quando a Paddle devolve esse código. Sandbox e Live usam a mesma lógica (`PADDLE_ENV`); a chave de um ambiente nunca é aceite no outro.
