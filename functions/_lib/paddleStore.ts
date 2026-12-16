@@ -1,20 +1,26 @@
-import type { BeginResult, PaddleEvent, PaddleStore, StoredSubscription, StoredTransaction } from '../../shared/paddle';
+import { PaddleStorageUnavailable, type BeginOutcome, type PaddleEvent, PaddleStore, StoredSubscription, StoredTransaction } from '../../shared/paddle';
 import type { PlanId } from '../../shared/entitlements';
 import type { PaddleEnvName } from '../../shared/paddleApi';
-import { Supabase, eq } from './supabase';
+import { Supabase, SupabaseRpcError, eq } from './supabase';
 
 /** Implementação do PaddleStore sobre Supabase (tabelas em supabase/migrations/0001_foundation.sql). */
 export class SupabasePaddleStore implements PaddleStore {
   constructor(private db: Supabase, private env: PaddleEnvName) {}
 
-  async beginEvent(ev: PaddleEvent): Promise<BeginResult> {
-    const inserted = await this.db.insertIfAbsent('paddle_events', {
-      event_id: ev.event_id, environment: this.env, event_type: ev.event_type, occurred_at: ev.occurred_at,
-      notification_id: ev.notification_id ?? null, payload: ev, processed: false,
-    });
-    if (inserted) return 'new';
-    const rows = await this.db.select<{ processed: boolean }>('paddle_events', `event_id=${eq(ev.event_id)}&select=processed`);
-    return rows[0]?.processed ? 'done' : 'retry';
+  /**
+   * Regista o evento pela função SQL `record_paddle_event` (migração 0004): idempotente, só guarda a versão reduzida e classifica
+   * o sujeito (eliminado ou não). Qualquer falha (função em falta incluída) lança PaddleStorageUnavailable: NÃO há caminho
+   * alternativo que guarde o payload completo. O webhook responde 503 e a Paddle repete.
+   */
+  async beginEvent(ev: PaddleEvent): Promise<BeginOutcome> {
+    try {
+      const r = await this.db.rpc<{ state?: string; erased?: boolean }>('record_paddle_event', { p_event: ev, p_env: this.env });
+      if (r?.state !== 'new' && r?.state !== 'retry' && r?.state !== 'done') throw new Error('bad_response');
+      return { result: r.state, erased: r.erased === true };
+    } catch (e) {
+      const code = e instanceof SupabaseRpcError ? (e.code === 'PGRST202' || e.status === 404 ? 'migration_missing' : `rpc_${e.status}`) : 'unavailable';
+      throw new PaddleStorageUnavailable(code);
+    }
   }
 
   async finishEvent(eventId: string, error: string | null): Promise<void> {

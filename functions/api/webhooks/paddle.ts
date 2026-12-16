@@ -18,7 +18,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const store = new SupabasePaddleStore(new Supabase(env), paddleEnvName(env));
   const r = await handlePaddleEvent(ev, store);
-  // erro → 500 para a Paddle repetir (até ~2 dias em live); tudo o resto → 200
+  // armazenamento indisponível (ex.: migração 0004 por aplicar): nada foi guardado, 503 para a Paddle repetir.
+  // O código de erro vai para o registo (sem payload nem dados pessoais).
+  if (r.status === 'unavailable') { console.error('paddle_webhook_storage_unavailable', JSON.stringify({ reason: r.detail })); return json({ received: false, error: 'storage_unavailable' }, 503); }
+  // erro → 500 para a Paddle repetir; tudo o resto → 200
   if (r.status === 'error') return json({ received: false }, 500);
   return json({ received: true, result: r.status });
 };

@@ -17,6 +17,7 @@ import { bootResult, initAuth, signOut, useAuth } from './saas/auth';
 import { go, isAccountRoute, useRoute } from './saas/router';
 import { AuthView } from './components/AuthView';
 import { AccountView } from './components/AccountView';
+import { clearFlash, useFlash } from './saas/flash';
 import { AdminView } from './components/AdminView';
 import { BottomNav, MiniPlayer, Sidebar, StyleControls, TopBar, type EditorState, type Panel } from './components/Shell';
 import { sanitizePrefs } from '../shared/accounts';
@@ -32,6 +33,8 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const auth = useAuth();
   const session = useSession(auth.accessToken, auth.ready);
+  const flash = useFlash();
+  useEffect(() => { if (auth.session) clearFlash(); }, [auth.session]);
   const route = useRoute();
   const [record, setRecord] = useState(false);
   const [hideUi, setHideUi] = useState(false);
@@ -292,7 +295,7 @@ export default function App() {
         : auth.ready ? <AuthView key="forgot" mode="forgot" enabled={auth.enabled} notice="O link expirou. Peça um novo." /> : null)}
       {authScreen && route !== '/redefinir' && (auth.session && auth.accessToken && route === '/entrar'
         ? null
-        : <AuthView key={`login-${route}`} enabled={auth.enabled} next={route === '/admin' ? '/admin' : '/conta'} notice={authNotice ?? (auth.expired ? 'A sua sessão expirou. Inicie sessão novamente.' : null)} />)}
+        : <AuthView key={`login-${route}`} enabled={auth.enabled} next={route === '/admin' ? '/admin' : '/conta'} notice={authNotice ?? flash ?? (auth.expired ? 'A sua sessão expirou. Inicie sessão novamente.' : null)} />)}
       {dragging && <div className="dropveil">Largue a música para carregar</div>}
     </div>
   );

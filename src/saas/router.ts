@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 /** Rotas por hash (#/conta, #/admin...). O player fica sempre montado por baixo; as vistas abrem por cima. */
-export type Route = '' | '/entrar' | '/conta' | '/conta/plano' | '/conta/pagamentos' | '/conta/definicoes' | '/admin' | '/redefinir';
-const known: Route[] = ['/entrar', '/conta', '/conta/plano', '/conta/pagamentos', '/conta/definicoes', '/admin', '/redefinir'];
+export type Route = '' | '/entrar' | '/conta' | '/conta/plano' | '/conta/pagamentos' | '/conta/definicoes' | '/conta/seguranca' | '/admin' | '/redefinir';
+const known: Route[] = ['/entrar', '/conta', '/conta/plano', '/conta/pagamentos', '/conta/definicoes', '/conta/seguranca', '/admin', '/redefinir'];
 export const isAccountRoute = (r: Route): boolean => r === '/conta' || r.startsWith('/conta/');
 
 const read = (): Route => {

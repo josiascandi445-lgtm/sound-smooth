@@ -4,3 +4,11 @@ dist
 .dev.vars
 .env*
 .test-build
+
+# páginas geradas por scripts/build-pages.mjs
+public/precos.html
+public/termos.html
+public/privacidade.html
+public/reembolso.html
+public/contacto.html
+.pages-build

@@ -135,3 +135,42 @@ Todas dependem de permissões do backend (`shared/entitlements.ts`): `typography
 **Paridade player ↔ vídeo.** O mesmo `wordFx()` alimenta o DOM e o canvas; `tests/style.test.ts` cobre os limites, os efeitos, os presets e as regras de leitura/escrita; as capturas lado a lado (DOM/canvas) foram verificadas no Chromium.
 
 **Não testado:** exportação MP4 real dos layouts 03/04 num aparelho (o canvas foi desenhado e verificado, a codificação WebCodecs não); build real (`npm run build`).
+
+## Páginas públicas para a verificação da Paddle
+
+URLs reais (sem login): `/precos`, `/termos`, `/privacidade`, `/reembolso`, `/contacto`.
+
+- **Geração:** `scripts/build-pages.mjs` (chamado por `npm run build`) lê `content/*.ts` e escreve `public/{precos,termos,privacidade,reembolso,contacto}.html`. São HTML estático, sem JavaScript nem recursos de terceiros; o Cloudflare Pages serve `precos.html` em `/precos`. Os ficheiros gerados estão no `.gitignore`.
+- **Dados a preencher:** só em `content/seller.ts` (nome, morada, NIF, e-mails, prazo de resposta, lei aplicável, prazos de conservação e idade mínima estão em `content/pages.ts` como `[[PREENCHER: …]]`). Enquanto existirem, as páginas mostram o aviso "Rascunho para revisão" e os campos a amarelo.
+- **Preço:** `VIP_MONTHLY` em `content/seller.ts` tem de coincidir com `plan_prices` e a Paddle. As listas de funcionalidades vêm de `shared/features.ts`, por isso nunca anunciam o que não existe.
+- **Na app:** rodapé no fim da página inicial (`SiteFooter`) e aviso `CheckoutNotice` antes do botão "Passar a VIP". A lógica de checkout não foi alterada.
+- **Testes:** `tests/publicPages.test.ts`.
+
+## Eliminação de conta (autosserviço)
+
+Conta → Segurança e privacidade → Eliminar conta (`#/conta/seguranca`).
+
+**Migrações obrigatórias, por ordem:** `0003_account_deletion.sql` e `0004_erasure_guard.sql` (SQL Editor do Supabase; ambas repetíveis). Aplicar a 0004 **antes** de publicar o código que a usa. Testadas em PostgreSQL 16 com um esquema `auth` simulado (`supabase/tests/run.sh`, base descartável local), **nunca** num Supabase real: experimentar primeiro num projeto de teste. A 0004 inclui um `UPDATE` final que reduz os payloads antigos de `paddle_events` (irreversível; comentar se não se quiser).
+
+**Endpoints:** `GET /api/account/deletion` (só leitura: `{canDelete, blockers[], subscriptions[]}`) e `POST /api/account/delete {password, confirm:"ELIMINAR"}`.
+
+**Fluxo (nada destrutivo antes de todas as validações)**
+1. Sessão válida; conta suspensa e último administrador não podem.
+2. Cobrança verificada na **Paddle**: só `canceled` liberta; `active/trialing/past_due/paused` ou desconhecido bloqueiam; cancelamento agendado bloqueia até ao fim do período pago (mantém VIP); Paddle inacessível/chave em falta/registo por cancelar noutro ambiente = bloqueia. O cancelamento é sempre do utilizador (Customer Portal).
+3. Reautenticação: palavra-passe + escrever ELIMINAR.
+4. `prepare_user_erasure(p_user, p_customer_ids)`: valida de novo na base de dados e regista a intenção com os ids de clientes Paddle descobertos. **Não altera dados.**
+5. Supabase Auth Admin API apaga o utilizador. Dentro da MESMA transação, o trigger `profiles_before_delete` (0004): recusa se houver subscrição por cancelar, grava as tombstones (hashes), retira o id do cliente dos eventos, anonimiza a auditoria sobre a conta, limpa o `error_log` e regista `account.erased` (só hash). A cascata remove perfil, preferências, subscrições, ligação Paddle, concessões; `transactions` ficam com `user_id` nulo.
+
+**Atomicidade:** o passo 5 é o único ponto de commit. Se falhar, ou se o trigger abortar (ex.: subscrição criada entretanto), nada foi alterado e o pedido é repetível. Não se verificou se a eliminação interna do GoTrue é transacional; a cascata e o trigger são uma única instrução SQL. A mesma limpeza corre se um utilizador for apagado à mão no painel do Supabase. Um utilizador apagado ali com subscrição por cancelar é recusado: pôr primeiro `status='canceled'` na linha de `subscriptions` (só em Sandbox/teste).
+
+**Webhooks (`record_paddle_event`)**
+- O payload completo nunca é guardado: um trigger reduz qualquer escrita a uma lista de permissões financeira, e um evento `erased` nunca recupera o id do cliente (monótono).
+- Idempotência por `event_id` (`on conflict do nothing`); repetições e atrasos nunca reescrevem o payload.
+- Sujeito eliminado: `subscription.*` e o resto são "ignored" com 200; `transaction.*` guarda-se sem utilizador.
+- **Era:** as tombstones nunca se removem. Para um cliente eliminado, um evento é de sujeito eliminado se a entidade (`data.created_at`) foi criada antes da eliminação; só entidades criadas depois (nova compra, nova conta) podem associar-se. Sem `created_at` exige-se prova (`custom_data.user_id` de conta existente) e evento posterior à eliminação. O id de uma conta eliminada nunca volta a ser conta.
+- **Sem migração 0004 (ou base em baixo): 503 e nada é gravado**; a Paddle repete. Não existe caminho alternativo que guarde o payload completo. Atenção: enquanto a migração não for aplicada, os pagamentos não sincronizam.
+- Locks consultivos por sujeito serializam webhook e eliminação (testado com sessões concorrentes).
+
+**O que permanece:** `transactions` (sem ligação), `paddle_events` reduzidos e sem id de cliente, `audit_log` anonimizado + `account.erased`, `erased_subjects` (hashes, sem prazo de eliminação), registos do alojamento. O cliente e as faturas na Paddle (Merchant of Record) seguem a política da Paddle.
+
+**Para testar em Sandbox:** (a) conta FREE descartável → eliminar; (b) conta com subscrição ativa → bloqueia e abre o portal; (c) cancelar no portal → continua bloqueada com a data; (d) com a subscrição `canceled` → elimina; (e) `select * from erased_subjects; select event_id, erased, payload from paddle_events order by occurred_at desc limit 10; select * from audit_log order by id desc limit 5;` (f) nova conta com o mesmo e-mail e nova compra deve sincronizar.

@@ -104,10 +104,57 @@ export class Supabase {
     if (!r.ok) throw new Error(`supabase_ban_${r.status}`);
   }
 
+  /** Chama uma função SQL (RPC). Erros `raise exception 'xxx'` chegam como `message` = 'xxx'; função em falta = PGRST202. */
+  async rpc<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
+    const r = await this.fetchFn(`${this.base()}/rest/v1/rpc/${encodeURIComponent(name)}`, { method: 'POST', headers: this.svc(), body: JSON.stringify(args) });
+    if (!r.ok) {
+      const b = (await r.json().catch(() => ({}))) as { code?: string; message?: string };
+      throw new SupabaseRpcError(r.status, String(b.code ?? ''), String(b.message ?? `rpc_${name}_${r.status}`));
+    }
+    return (await r.json().catch(() => null)) as T;
+  }
+
+  /** Elimina o utilizador no Supabase Auth (Admin API). 404 = já não existe (o pedido é repetível). */
+  async deleteAuthUser(userId: string): Promise<void> {
+    const r = await this.fetchFn(`${this.base()}/auth/v1/admin/users/${encodeURIComponent(userId)}`, { method: 'DELETE', headers: this.svc() });
+    if (!r.ok && r.status !== 404) throw new Error(`supabase_delete_user_${r.status}`);
+  }
+
+  /**
+   * Reautenticação: confirma a palavra-passe junto do Supabase Auth (chave anon, como o início de sessão normal).
+   * 'wrong' só para credenciais recusadas; falhas de rede, 429 e 5xx são 'unavailable' (não confundir com palavra-passe errada).
+   * A sessão criada pela verificação é terminada logo a seguir.
+   */
+  async verifyPassword(email: string, password: string): Promise<'ok' | 'wrong' | 'unavailable'> {
+    const k = this.env.SUPABASE_ANON_KEY!;
+    let r: Response;
+    try {
+      r = await this.fetchFn(`${this.base()}/auth/v1/token?grant_type=password`, {
+        method: 'POST', headers: { apikey: k, ...(k.startsWith('sb_') ? {} : { authorization: `Bearer ${k}` }), 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch { return 'unavailable'; }
+    if (r.ok) {
+      const d = (await r.json().catch(() => ({}))) as { access_token?: string };
+      if (d.access_token) { try { await this.fetchFn(`${this.base()}/auth/v1/logout`, { method: 'POST', headers: { apikey: k, authorization: `Bearer ${d.access_token}` } }); } catch { /* sessão de verificação: melhor esforço */ } }
+      return 'ok';
+    }
+    if (r.status === 400 || r.status === 401 || r.status === 422) {
+      const b = (await r.json().catch(() => ({}))) as { error_code?: string; code?: string | number };
+      const c = String(b.error_code ?? b.code ?? '');
+      return /rate_limit/.test(c) ? 'unavailable' : 'wrong';
+    }
+    return 'unavailable';
+  }
+
   async update(table: string, query: string, patch: Record<string, unknown>): Promise<void> {
     const r = await this.fetchFn(`${this.base()}/rest/v1/${table}?${query}`, { method: 'PATCH', headers: this.svc({ prefer: 'return=minimal' }), body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(`supabase_update_${table}_${r.status}`);
   }
+}
+
+export class SupabaseRpcError extends Error {
+  constructor(public status: number, public code: string, message: string) { super(message); this.name = 'SupabaseRpcError'; }
 }
 
 export const eq = (v: string) => `eq.${encodeURIComponent(v)}`;

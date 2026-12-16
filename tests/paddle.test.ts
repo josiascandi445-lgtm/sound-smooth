@@ -205,3 +205,57 @@ test('o mapeamento preço→plano vem da configuração: mudar de preço não mu
   assert.equal(s.subs.get('sub_1')!.paddlePriceId, 'pri_novo_mensal');
   void PRICE_MONTH;
 });
+
+/* ---- sujeitos eliminados, armazenamento indisponível e isolamento (migração 0004) ---- */
+import { PaddleStorageUnavailable } from '../shared/paddle';
+
+test('cliente eliminado: subscription.* é ignorada com 200 (sem erro, sem retries) e nunca cria ligação nem subscrição', async () => {
+  const s = new MemoryStore(); s.erasedCustomers.add('ctm_1');
+  for (const type of ['subscription.created', 'subscription.updated', 'subscription.canceled']) {
+    const r = await handlePaddleEvent(subEvent(type, '2026-12-10T10:00:01Z'), s);
+    assert.deepEqual(r, { status: 'ignored', detail: 'erased_subject' }, type);
+  }
+  assert.equal(s.subs.size, 0); assert.equal(s.customers.size, 0);
+  assert.ok([...s.events.values()].every((e) => e.processed), 'concluídos: a Paddle não repete');
+});
+
+test('cliente eliminado: transaction.* guarda só o registo financeiro, SEM utilizador, mesmo que custom_data aponte para uma conta viva', async () => {
+  const s = new MemoryStore(); s.erasedCustomers.add('ctm_1');
+  s.customers.set('ctm_1', USER); // associação nova posterior: um evento ANTIGO atrasado não pode ser atribuído a ela
+  const ev = txnEvent('transaction.completed', '2026-12-10T10:00:02Z', { origin: 'subscription_recurring', end: '2027-01-10T00:00:00Z' });
+  const r = await handlePaddleEvent(ev, s);
+  assert.deepEqual(r, { status: 'processed', detail: 'erased_transaction_recorded' });
+  const t = [...s.txns.values()][0];
+  assert.equal(t.userId, null);
+  assert.equal(s.subs.size, 0, 'sem renovação nem alteração de subscrições');
+});
+
+test('um evento erased repetido (retry) mantém-se erased e não é reprocessado como novo', async () => {
+  const s = new MemoryStore(); s.erasedCustomers.add('ctm_1');
+  const ev = subEvent('subscription.updated', '2026-12-10T10:00:01Z');
+  await handlePaddleEvent(ev, s);
+  assert.equal((await handlePaddleEvent(ev, s)).status, 'duplicate');
+});
+
+test('isolamento: eventos de outro cliente continuam a sincronizar normalmente com um cliente eliminado em paralelo', async () => {
+  const s = new MemoryStore(); s.erasedCustomers.add('ctm_gone');
+  await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:01Z', { customer: 'ctm_gone', id: 'sub_gone' }), s);
+  const r = await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:02Z', { customer: 'ctm_1', id: 'sub_ok', userId: USER }), s);
+  assert.equal(r.status, 'processed');
+  assert.equal(s.forUser(USER).length, 1);
+  assert.equal(s.subs.has('sub_gone'), false);
+});
+
+test('armazenamento indisponível: unavailable, nada processado nem guardado (a Paddle repete)', async () => {
+  const s = new MemoryStore(); s.storageDown = true;
+  for (const type of ['subscription.created', 'transaction.completed', 'customer.updated']) {
+    const ev = type.startsWith('sub') ? subEvent(type, '2026-12-10T10:00:01Z') : txnEvent(type, '2026-12-10T10:00:01Z');
+    const r = await handlePaddleEvent(ev, s);
+    assert.deepEqual(r, { status: 'unavailable', detail: 'migration_missing' }, type);
+  }
+  assert.equal(s.subs.size + s.txns.size + s.events.size + s.customers.size, 0);
+  // recuperado: o mesmo evento é agora processado (retry da Paddle)
+  s.storageDown = false;
+  assert.equal((await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:01Z'), s)).status, 'processed');
+  void PaddleStorageUnavailable;
+});

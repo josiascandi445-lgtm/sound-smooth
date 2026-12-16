@@ -443,3 +443,19 @@ button { transition: background var(--ease), color var(--ease), border-color var
 .pre-save { display: grid; gap: 6px; padding: 14px 4px 4px; border-top: 1px solid var(--line); margin-top: 12px; }
 .pre-row { display: flex; gap: 8px; }
 .pre-row input { flex: 1; min-width: 0; background: var(--s2); color: var(--tx); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font: inherit; font-size: 14px; }
+
+/* ---------- rodapé público e aviso do checkout ---------- */
+.sitefoot { margin: 48px auto 0; padding: 20px 0 8px; border-top: 1px solid var(--line); color: var(--mut); font-size: 13px; text-align: center; }
+.sitefoot nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; margin-bottom: 8px; }
+.sitefoot a { color: var(--mut); text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+.sitefoot a:hover { color: #fff; background: var(--s3); }
+.sitefoot p { margin: 0; }
+.chk-note { background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r); padding: 12px 14px; margin: 12px 0; font-size: 13px; line-height: 1.5; color: var(--mut); }
+.chk-note p { margin: 0 0 6px; color: var(--tx); } .chk-note ul { margin: 0 0 6px; padding-left: 18px; } .chk-note li { margin-bottom: 3px; }
+.chk-note .fine { color: var(--mut); margin: 0; } .chk-note a { color: var(--cyan); }
+
+/* Segurança e privacidade · eliminar conta */
+.del-block { display: grid; gap: 8px; padding: 12px; border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--p0)); border-radius: var(--r); background: var(--s1); }
+.del-block ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; }
+.form label.chk { display: flex; gap: 8px; align-items: flex-start; color: var(--tx); font-size: 14px; }
+.form label.chk input { width: auto; min-height: 0; margin-top: 3px; }

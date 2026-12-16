@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { BeginResult, PaddleEvent, PaddleStore, StoredSubscription, StoredTransaction } from '../shared/paddle';
+import { PaddleStorageUnavailable, type BeginOutcome, type PaddleEvent, PaddleStore, StoredSubscription, StoredTransaction } from '../shared/paddle';
 import type { PlanId } from '../shared/entitlements';
 
 export const SECRET = 'pdl_ntfset_test_secret';
@@ -25,10 +25,16 @@ export class MemoryStore implements PaddleStore {
   /** para simular uma falha de base de dados */
   failNextSave = false;
 
-  async beginEvent(ev: PaddleEvent): Promise<BeginResult> {
+  /** clientes eliminados (a "era" é decidida na base de dados; aqui basta marcar) */
+  erasedCustomers = new Set<string>();
+  /** simula a função de registo em falta / base em baixo */
+  storageDown = false;
+  async beginEvent(ev: PaddleEvent): Promise<BeginOutcome> {
+    if (this.storageDown) throw new PaddleStorageUnavailable('migration_missing');
+    const erased = typeof ev.data?.customer_id === 'string' && this.erasedCustomers.has(ev.data.customer_id);
     const e = this.events.get(ev.event_id);
-    if (!e) { this.events.set(ev.event_id, { processed: false, error: null }); return 'new'; }
-    return e.processed ? 'done' : 'retry';
+    if (!e) { this.events.set(ev.event_id, { processed: false, error: null }); return { result: 'new', erased }; }
+    return { result: e.processed ? 'done' : 'retry', erased };
   }
   async finishEvent(id: string, error: string | null) {
     this.events.set(id, { processed: !error?.startsWith('ERROR'), error });

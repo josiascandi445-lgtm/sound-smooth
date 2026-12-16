@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/build-pages.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
+    "pages": "node scripts/build-pages.mjs",
     "cf:dev": "npm run build && wrangler pages dev dist",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs"

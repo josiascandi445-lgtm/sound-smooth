@@ -185,3 +185,31 @@ export async function createPortalSession(
     updatePaymentMethod: first?.update_subscription_payment_method ?? null,
   };
 }
+
+/* ------------------- subscrições (verificação antes de eliminar uma conta) ------------------- */
+
+export interface PaddleSubscriptionInfo { id: string; status: string; customerId: string | null; scheduledCancel: boolean; periodEnd: string | null }
+
+type RawSub = {
+  id?: string; status?: string; customer_id?: string;
+  scheduled_change?: { action?: string; effective_at?: string } | null;
+  current_billing_period?: { ends_at?: string } | null;
+};
+const toSubInfo = (r: RawSub): PaddleSubscriptionInfo => ({
+  id: String(r.id ?? ''), status: String(r.status ?? 'unknown'), customerId: r.customer_id ?? null,
+  scheduledCancel: r.scheduled_change?.action === 'cancel',
+  periodEnd: r.scheduled_change?.action === 'cancel' ? (r.scheduled_change.effective_at ?? r.current_billing_period?.ends_at ?? null) : (r.current_billing_period?.ends_at ?? null),
+});
+
+/** Estado real de uma subscrição na Paddle (fonte de verdade, não a nossa cópia). */
+export async function getPaddleSubscription(cfg: PaddleApiConfig, id: string): Promise<PaddleSubscriptionInfo> {
+  return toSubInfo(await call<RawSub>(cfg, 'GET', `/subscriptions/${encodeURIComponent(id)}`));
+}
+
+/** Todas as subscrições (qualquer estado) dos clientes indicados: apanha também as que nunca chegaram à nossa BD. */
+export async function listPaddleSubscriptions(cfg: PaddleApiConfig, customerIds: string[]): Promise<PaddleSubscriptionInfo[]> {
+  if (!customerIds.length) return [];
+  const q = `customer_id=${customerIds.map(encodeURIComponent).join(',')}&per_page=200`;
+  const d = await call<RawSub[]>(cfg, 'GET', `/subscriptions?${q}`);
+  return (Array.isArray(d) ? d : []).map(toSubInfo);
+}

@@ -101,10 +101,22 @@ export interface StoredTransaction {
 
 export type BeginResult = 'new' | 'retry' | 'done';
 
+/** `erased`: o evento é de um sujeito eliminado (a "era" da entidade decide; ver supabase/migrations/0004). Nunca se associa a uma conta. */
+export interface BeginOutcome { result: BeginResult; erased: boolean }
+
+/** O armazenamento não conseguiu registar o evento. Nada foi guardado: o webhook responde 503 e a Paddle volta a tentar. */
+export class PaddleStorageUnavailable extends Error {
+  constructor(message: string) { super(message); this.name = 'PaddleStorageUnavailable'; }
+}
+
 /** Persistência necessária ao processador. Implementada sobre Supabase (produção) e em memória (testes). */
 export interface PaddleStore {
-  /** Regista o evento. 'done' = já processado com sucesso (ignorar); 'retry' = já recebido mas não concluído. */
-  beginEvent(ev: PaddleEvent): Promise<BeginResult>;
+  /**
+   * Regista o evento de forma idempotente e SÓ na versão reduzida (o payload completo nunca é guardado).
+   * 'done' = já processado com sucesso (ignorar); 'retry' = já recebido mas não concluído.
+   * Se não for possível registar, lança PaddleStorageUnavailable (nunca recorre a outro caminho que guarde o payload completo).
+   */
+  beginEvent(ev: PaddleEvent): Promise<BeginOutcome>;
   finishEvent(eventId: string, error: string | null): Promise<void>;
   userIdForCustomer(paddleCustomerId: string): Promise<string | null>;
   userExists(userId: string): Promise<boolean>;
@@ -120,7 +132,9 @@ export type HandleResult =
   | { status: 'duplicate' }
   | { status: 'stale'; detail: string }
   | { status: 'ignored'; detail: string }
-  | { status: 'error'; detail: string };
+  | { status: 'error'; detail: string }
+  /** armazenamento indisponível: nada foi guardado nem processado; a Paddle deve repetir (503) */
+  | { status: 'unavailable'; detail: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KNOWN_STATUS = new Set(['active', 'trialing', 'past_due', 'paused', 'canceled']);
@@ -131,12 +145,17 @@ export async function handlePaddleEvent(ev: PaddleEvent, store: PaddleStore): Pr
   if (!ev || typeof ev.event_id !== 'string' || typeof ev.event_type !== 'string' || !ev.data || Number.isNaN(time(ev.occurred_at))) {
     return { status: 'ignored', detail: 'malformed_event' };
   }
-  const begin = await store.beginEvent(ev);
-  if (begin === 'done') return { status: 'duplicate' };
+  let begin: BeginOutcome;
+  try { begin = await store.beginEvent(ev); } catch (e) { return { status: 'unavailable', detail: e instanceof PaddleStorageUnavailable ? e.message : 'storage_error' }; }
+  if (begin.result === 'done') return { status: 'duplicate' };
 
   try {
     let result: HandleResult;
-    if (ev.event_type.startsWith('subscription.')) result = await applySubscription(ev, store);
+    if (begin.erased) {
+      // Sujeito eliminado: nunca se liga a uma conta nem se prolonga uma subscrição. Só se conserva o registo financeiro
+      // (transação sem utilizador); tudo o resto é ignorado com 200 (sem retries da Paddle).
+      result = ev.event_type.startsWith('transaction.') ? await recordErasedTransaction(ev, store) : { status: 'ignored', detail: 'erased_subject' };
+    } else if (ev.event_type.startsWith('subscription.')) result = await applySubscription(ev, store);
     else if (ev.event_type.startsWith('transaction.')) result = await applyTransaction(ev, store);
     else result = { status: 'ignored', detail: `unhandled_type:${ev.event_type}` };
 
@@ -194,6 +213,18 @@ async function applySubscription(ev: PaddleEvent, store: PaddleStore): Promise<H
   await store.saveSubscription(row);
   if (customerId) await store.linkCustomer(userId, customerId);
   return { status: 'processed', detail: `${ev.event_type}→${row.status}` };
+}
+
+async function recordErasedTransaction(ev: PaddleEvent, store: PaddleStore): Promise<HandleResult> {
+  const d = ev.data;
+  const txnId = str(d.id);
+  if (!txnId) return { status: 'ignored', detail: 'transaction_missing_id' };
+  await store.saveTransaction({
+    paddleTransactionId: txnId, userId: null, paddleSubscriptionId: str(d.subscription_id),
+    status: str(d.status) ?? ev.event_type.replace('transaction.', ''), origin: str(d.origin),
+    amount: str(d.details?.totals?.total), currencyCode: str(d.currency_code), occurredAt: ev.occurred_at,
+  });
+  return { status: 'processed', detail: 'erased_transaction_recorded' };
 }
 
 async function applyTransaction(ev: PaddleEvent, store: PaddleStore): Promise<HandleResult> {

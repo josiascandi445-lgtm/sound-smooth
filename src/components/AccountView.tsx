@@ -2,6 +2,10 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FEATURE_CATALOG } from '../../shared/features';
 import { validateName } from '../../shared/accounts';
 import { signOut } from '../saas/auth';
+import { blockerMessage } from '../../shared/accountDeletion';
+import { deleteAccount, getDeletionStatus, type DeletionStatus } from '../saas/deletion';
+import { setFlash } from '../saas/flash';
+import { CheckoutNotice } from './SiteFooter';
 import { explainBillingError, getBillingConfig, openPortal, startCheckout, type BillingConfig } from '../saas/paddle';
 import { home, type Route } from '../saas/router';
 import type { Session } from '../saas/session';
@@ -45,6 +49,7 @@ function explain(code: string | null): string {
 const TABS: { route: Route; label: string }[] = [
   { route: '/conta', label: 'Visão geral' }, { route: '/conta/plano', label: 'Plano' },
   { route: '/conta/pagamentos', label: 'Pagamentos' }, { route: '/conta/definicoes', label: 'Definições' },
+  { route: '/conta/seguranca', label: 'Segurança e privacidade' },
 ];
 
 interface Props {
@@ -104,6 +109,7 @@ export function AccountView({ route, session, identity, accessToken, onChanged, 
       {route === '/conta' && <Overview session={session} identity={identity} txs={txs} loading={loading} onGo={onGo} />}
       {route === '/conta/plano' && <PlanSection session={session} billing={billing} accessToken={accessToken} onChanged={onChanged} />}
       {route === '/conta/pagamentos' && <Payments session={session} txs={txs} txError={txError} accessToken={accessToken} />}
+      {route === '/conta/seguranca' && <SecuritySection accessToken={accessToken} onGo={onGo} />}
       {route === '/conta/definicoes' && <Settings identity={identity} accessToken={accessToken} onChanged={onChanged} ed={ed} />}
     </div>
   );
@@ -229,12 +235,13 @@ function PlanSection({ session, billing, accessToken, onChanged }: { session: Se
               </li>
             ))}
           </ul>
+          {!vip && canBuy && <CheckoutNotice price={price} />}
           {!vip && (canBuy
             ? <button type="button" className="btn primary wide" disabled={busy} onClick={() => void upgrade()}>Passar a VIP · {price}/mês</button>
             : <p className="mut">A subscrição VIP ainda não está disponível. Volte em breve.</p>)}
         </section>
       </div>
-      <p className="mut small-t">As funcionalidades marcadas “Em breve” ainda não estão disponíveis e serão adicionadas ao VIP quando forem lançadas.</p>
+      {FEATURE_CATALOG.some((f) => f.status === 'soon') && <p className="mut small-t">As funcionalidades marcadas “Em breve” ainda não estão disponíveis e serão adicionadas ao VIP quando forem lançadas.</p>}
     </>
   );
 }
@@ -320,6 +327,91 @@ function Settings({ identity, accessToken, onChanged, ed }: { identity: Identity
         <h2>Sessão</h2>
         <p className="mut">Termina a sessão neste dispositivo. A música e o projeto atuais não são afetados.</p>
         <div className="acts"><button type="button" className="btn" onClick={() => { void signOut().then(home); }}><NIOut /> Terminar sessão</button></div>
+      </section>
+    </>
+  );
+}
+
+function SecuritySection({ accessToken, onGo }: { accessToken: string; onGo: (r: Route) => void }) {
+  const [st, setSt] = useState<DeletionStatus | null>(null);
+  const [loadErr, setLoadErr] = useState(false);
+  const [pw, setPw] = useState('');
+  const [word, setWord] = useState('');
+  const [ack, setAck] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ k: 'ok' | 'err'; t: string } | null>(null);
+
+  function load() {
+    setLoadErr(false); setSt(null);
+    getDeletionStatus(accessToken).then(setSt).catch(() => setLoadErr(true));
+  }
+  useEffect(load, [accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function portal(intent: 'overview' | 'cancel') {
+    setMsg(null);
+    try { await openPortal(accessToken, intent); } catch (e) { setMsg({ k: 'err', t: explainBillingError(e, 'portal') }); }
+  }
+
+  async function submit() {
+    setMsg(null); setBusy(true);
+    const r = await deleteAccount(accessToken, pw, word);
+    if (r.ok) {
+      setFlash('A sua conta foi eliminada. Os dados guardados apenas neste dispositivo (histórico e presets locais) mantêm-se até os apagar no navegador.');
+      void signOut().then(() => onGo('/entrar'));
+      return;
+    }
+    setBusy(false);
+    if (r.kind === 'blocked') { setMsg({ k: 'err', t: 'A conta não pode ser eliminada agora. Veja o motivo acima.' }); load(); return; }
+    setPw('');
+    setMsg({ k: 'err', t: ({
+      reauth_failed: 'Palavra-passe incorreta. Nada foi eliminado.',
+      reauth_unavailable: 'Não foi possível confirmar a palavra-passe agora. Nada foi eliminado. Tente novamente dentro de instantes.',
+      migration_missing: 'A eliminação ainda não está disponível neste servidor. Nada foi eliminado. Contacte o suporte.',
+      session: 'A sessão terminou. Inicie sessão e tente de novo.',
+      network: 'Sem ligação ao servidor. Nada foi eliminado.',
+      failed: 'Não foi possível concluir a eliminação. Se a conta ainda existir, pode tentar de novo.',
+    } as const)[r.kind] });
+  }
+
+  const sched = st?.blockers.find((b) => b.code === 'subscription_cancel_scheduled');
+  const open = st?.blockers.some((b) => b.code === 'subscription_open');
+  const fmt = (iso: string) => fmtDate(iso);
+  const ready = !!st?.canDelete && pw.length > 0 && word.trim() === 'ELIMINAR' && ack && !busy;
+
+  return (
+    <>
+      <h1 className="h1">Segurança e privacidade</h1>
+      <section className="card wide">
+        <h2>Eliminar conta</h2>
+        <p className="mut">A eliminação é <b>definitiva</b> e não pode ser desfeita.</p>
+        <p><b>É eliminado:</b> a conta de acesso, o nome e o e-mail, as preferências, a subscrição e a ligação ao cliente na Paddle.</p>
+        <p><b>Permanece, sem ligação à conta:</b> os registos de pagamento exigidos para faturação e contabilidade, e os registos de segurança, reduzidos ao mínimo e sem dados pessoais. Detalhes na <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</p>
+
+        {st === null && !loadErr && <p className="mut">A verificar a subscrição…</p>}
+        {loadErr && <p className="note err" role="alert">Não foi possível verificar o estado da conta. <button type="button" className="btn small" onClick={load}>Tentar novamente</button></p>}
+
+        {st && st.blockers.length > 0 && (
+          <div className="del-block" role="status">
+            <b>Ainda não é possível eliminar a conta</b>
+            <ul>{st.blockers.map((b) => <li key={b.code}>{blockerMessage(b, fmt)}</li>)}</ul>
+            <div className="acts">
+              {open && <button type="button" className="btn primary" onClick={() => void portal('cancel')}>Cancelar na Paddle</button>}
+              {(sched || open) && <button type="button" className="btn" onClick={() => void portal('overview')}>Gerir subscrição</button>}
+              <button type="button" className="btn" onClick={load}>Verificar novamente</button>
+            </div>
+            {open && <p className="mut small-t">Depois de cancelar, a subscrição pode continuar ativa até ao fim do período já pago. A eliminação fica disponível quando a Paddle a der como terminada.</p>}
+          </div>
+        )}
+
+        {st?.canDelete && (
+          <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(); }} autoComplete="off">
+            <label>Palavra-passe (para confirmar a sua identidade)<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" maxLength={256} /></label>
+            <label>Escreva ELIMINAR para confirmar<input value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} /></label>
+            <label className="chk"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> Compreendo que a conta e os dados associados serão eliminados de forma permanente.</label>
+            <div className="acts"><button type="submit" className="btn danger" disabled={!ready}>{busy ? 'A eliminar…' : 'Eliminar conta definitivamente'}</button></div>
+          </form>
+        )}
+        {msg && <p className={`note ${msg.k}`} role="alert">{msg.t}</p>}
       </section>
     </>
   );

@@ -4,6 +4,7 @@ import { FORMAT_LABEL } from '../lib/audioFormats';
 import { getBillingConfig } from '../saas/paddle';
 import type { Route } from '../saas/router';
 import { NICheck, NIClock, NIUpload } from './NavIcons';
+import { SiteFooter } from './SiteFooter';
 
 interface Props {
   onUpload: () => void;
@@ -94,8 +95,9 @@ export function Home({ onUpload, go, authEnabled, signedIn, plan }: Props) {
             {plan === 'vip' && <p className="mut">É o seu plano atual.</p>}
           </article>
         </div>
-        <p className="fine">As funcionalidades “Em breve” ainda não estão disponíveis.</p>
+        <p className="fine">O VIP renova automaticamente todos os meses até cancelar. <a href="/precos">Ver preços e condições</a></p>
       </section>
+      <SiteFooter />
     </div>
   );
 }
