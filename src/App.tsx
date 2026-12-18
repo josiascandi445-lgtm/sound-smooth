@@ -10,7 +10,7 @@ import { ExportPanel } from './components/ExportPanel';
 import { loadSavedEffect, loadSavedTypo, saveEffect, saveTypo, type LyricEffect } from './lib/effects';
 import { loadSavedPresets, savePresetsLocal } from './lib/presets';
 import { EffectContext, TypoContext } from './lib/styleContext';
-import { EditLetterDemo } from './components/EditLetterDemo';
+import { EffectDemo, type DemoFx } from './components/EffectDemo';
 import { setUnlockIntent } from './saas/unlockIntent';
 import { restrictStyle, type LayoutId, type StylePreset, type Typo } from '../shared/style';
 import { LYRIC_FONTS, ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
@@ -40,7 +40,7 @@ export default function App() {
   const route = useRoute();
   const [record, setRecord] = useState(false);
   const [hideUi, setHideUi] = useState(false);
-  const [editDemo, setEditDemo] = useState(false);
+  const [demoFx, setDemoFx] = useState<DemoFx | null>(null);
   const [fill, setFill] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [fontId, setFontId] = useState(loadSavedFontId);
@@ -64,8 +64,12 @@ export default function App() {
     st.setProperty('--ty-lh', String(eff.typo.lineHeight / 100));
     st.setProperty('--ty-tt', eff.typo.upper ? 'uppercase' : 'none');
   }, [eff.typo.size, eff.typo.spacing, eff.typo.lineHeight, eff.typo.upper]);
-  const chooseEffect = (e: LyricEffect) => { setEffect(e); saveEffect(e); };
   const chooseFont = (id: string) => { setFontId(id); saveFontId(id); };
+  const chooseEffect = (e: LyricEffect) => {
+    setEffect(e); saveEffect(e);
+    // o Edit Star foi pensado para serifa a negrito: sugere Playfair se ainda está a fonte padrão (continua a poder mudar)
+    if (e === 'editstar' && fontId === 'anton') chooseFont('playfair');
+  };
   const fileRef = useRef<HTMLInputElement>(null);
 
   /* autenticação: arranca uma vez e trata os links de confirmação / recuperação vindos do email */
@@ -194,7 +198,7 @@ export default function App() {
     layout: eff.layout, setLayout, effect: eff.effect, setEffect: chooseEffect, bgMode, setBgMode, fontId, setFont: chooseFont,
     typo: eff.typo, setTypo, features, presets,
     onUpgrade: () => { setPanel(null); go('/conta/plano'); },
-    onEditLetterDemo: () => { setPanel(null); setEditDemo(true); },
+    onEffectDemo: (fx: DemoFx) => { setPanel(null); setDemoFx(fx); },
     openPresets: () => setPanel('presets'),
   };
   const applyPreset = (pr: StylePreset) => {
@@ -287,14 +291,15 @@ export default function App() {
         </div>
       )}
 
-      {!record && editDemo && !features.effectsPremium && (
-        <EditLetterDemo
-          onClose={() => setEditDemo(false)}
+      {!record && demoFx && !features.effectsPremium && (
+        <EffectDemo
+          fx={demoFx}
+          onClose={() => setDemoFx(null)}
           onCreate={() => {
             // o efeito fica escolhido (só entra em vigor com VIP, restrictStyle) e a página do plano mostra de onde veio o pedido
-            chooseEffect('editletter');
-            setUnlockIntent('editletter');
-            setEditDemo(false);
+            setEffect(demoFx); saveEffect(demoFx);
+            setUnlockIntent(demoFx);
+            setDemoFx(null);
             go('/conta/plano');
           }}
         />

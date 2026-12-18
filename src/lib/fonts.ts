@@ -26,7 +26,7 @@ export const LYRIC_FONTS: LyricFont[] = [
   { id: 'bebas', label: 'Bebas Neue', family: 'Bebas Neue', google: 'Bebas+Neue', fallback: SANS },
   { id: 'raleway', label: 'Raleway', family: 'Raleway', google: 'Raleway:wght@400', fallback: SANS },
   { id: 'nunito', label: 'Nunito', family: 'Nunito', google: 'Nunito:wght@400', fallback: SANS },
-  { id: 'playfair', label: 'Playfair Display', family: 'Playfair Display', google: 'Playfair+Display:wght@400', fallback: SERIF },
+  { id: 'playfair', label: 'Playfair Display', family: 'Playfair Display', google: 'Playfair+Display:wght@400;800', fallback: SERIF },
 ];
 
 export const DEFAULT_FONT_ID = 'anton';
@@ -58,6 +58,7 @@ export async function ensureFont(f: LyricFont): Promise<boolean> {
       document.head.appendChild(link);
     }
     if (f.id === 'arial') return true;
+    if (f.google?.includes('800')) await document.fonts.load(`800 40px "${f.family}"`, 'AaBbÁãç');
     const faces = await document.fonts.load(`400 40px "${f.family}"`, 'AaBbÁãç');
     return faces.length > 0;
   } catch {

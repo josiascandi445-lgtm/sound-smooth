@@ -479,3 +479,6 @@ button { transition: background var(--ease), color var(--ease), border-color var
 .eld p { margin: 0; color: rgba(255, 255, 255, .78); font-size: .92rem; line-height: 1.45; }
 .eld .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .eld .acts .btn.primary { flex: 1 1 200px; font-weight: 700; letter-spacing: .04em; }
+
+.eld-media.portrait { aspect-ratio: 9 / 16; width: auto; max-height: min(52dvh, 460px); margin: 0 auto; background: #000; }
+.eld-media.portrait video { object-fit: contain; }

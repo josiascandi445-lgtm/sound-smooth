@@ -163,8 +163,8 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, typo, 
         Duração: {len}s de {total}s.
       </p>
 
-      {effect === 'editletter' ? (
-        <p className="hint">Edit Letter exporta a composição a ecrã inteiro, sem capa nem controlos.</p>
+      {effect === 'editletter' || effect === 'editstar' ? (
+        <p className="hint">{effect === 'editstar' ? 'Edit Star' : 'Edit Letter'} exporta a composição a ecrã inteiro, sem capa nem controlos.</p>
       ) : (
         <label className="chk">
           <input type="checkbox" checked={controls} disabled={status === 'running'} onChange={(e) => setControls(e.target.checked)} />
