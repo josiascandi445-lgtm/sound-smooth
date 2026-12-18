@@ -17,7 +17,7 @@ export const LYRIC_FONTS: LyricFont[] = [
   { id: 'anton', label: 'Anton (padrão)', family: 'Anton', fallback: SANS },
   { id: 'arial', label: 'Arial', family: 'Arial', fallback: 'Helvetica, sans-serif' },
   { id: 'lato', label: 'Lato', family: 'Lato', google: 'Lato:wght@400', fallback: SANS },
-  { id: 'montserrat', label: 'Montserrat', family: 'Montserrat', google: 'Montserrat:wght@400', fallback: SANS },
+  { id: 'montserrat', label: 'Montserrat', family: 'Montserrat', google: 'Montserrat:wght@400;800', fallback: SANS },
   { id: 'poppins', label: 'Poppins', family: 'Poppins', google: 'Poppins:wght@400', fallback: SANS },
   { id: 'roboto', label: 'Roboto', family: 'Roboto', google: 'Roboto:wght@400', fallback: SANS },
   { id: 'inter', label: 'Inter', family: 'Inter', google: 'Inter:wght@400', fallback: SANS },

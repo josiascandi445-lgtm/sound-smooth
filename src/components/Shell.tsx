@@ -38,7 +38,7 @@ export interface EditorState {
   /** abre a página do plano VIP */
   onUpgrade: () => void;
   /** plano FREE: abre a demonstração do efeito (Edit Letter / Edit Star); nunca o aplica */
-  onEffectDemo: (fx: 'editletter' | 'editstar') => void;
+  onEffectDemo: (fx: 'editletter' | 'editstar' | 'smartbg') => void;
   /** abre o painel de presets */
   openPresets: () => void;
 }
@@ -105,7 +105,7 @@ export function StyleControls({ ed }: { ed: EditorState }) {
             const locked = !f.effectsPremium;
             return (
               <button key={e.id} type="button" title={locked ? `${e.hint} (VIP)` : e.hint} className={`${ed.effect === e.id ? 'on' : ''} ${locked ? 'lk' : ''}`} aria-pressed={ed.effect === e.id}
-                onClick={() => (locked ? (e.id === 'editletter' || e.id === 'editstar' ? ed.onEffectDemo(e.id) : ed.onUpgrade()) : ed.setEffect(e.id))}>
+                onClick={() => (locked ? (e.id === 'editletter' || e.id === 'editstar' || e.id === 'smartbg' ? ed.onEffectDemo(e.id) : ed.onUpgrade()) : ed.setEffect(e.id))}>
                 {e.label}{locked && <i className="vipb">VIP</i>}
               </button>
             );
