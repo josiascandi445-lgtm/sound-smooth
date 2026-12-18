@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 // POST /api/billing/checkout {interval:'month'|'year'} — cria a transação no servidor e devolve o id para o Paddle.js.
 // O cliente nunca escolhe preço nem utilizador; abrir o checkout não concede nada (isso só acontece via webhook).
-import { createCheckoutTransaction, describePaddleFailure } from '../../../shared/paddleApi';
+import { createCheckoutTransaction, describePaddleFailure, resolveCheckoutCustomer } from '../../../shared/paddleApi';
 import { loadAccount } from '../../_lib/account';
 import { json, paddleEnvName, type Env } from '../../_lib/env';
 import { Supabase, eq } from '../../_lib/supabase';
@@ -23,11 +23,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (!price) return json({ error: 'price_not_configured' }, 503);
   const cust = (await db.select<{ paddle_customer_id: string }>('paddle_customers', `user_id=${eq(account.user.id)}&environment=${eq(penv)}&select=paddle_customer_id&limit=1`))[0];
 
+  // O e-mail do checkout é sempre o da conta autenticada (a sessão já exige e-mail confirmado), nunca um valor do browser.
+  if (!cust && !account.user.email) return json({ error: 'account_email_missing' }, 409);
+
   try {
-    const t = await createCheckoutTransaction(
-      { env: penv, apiKey: env.PADDLE_API_KEY },
-      { priceId: price.paddle_price_id, userId: account.user.id, customerId: cust?.paddle_customer_id },
-    );
+    const cfg = { env: penv, apiKey: env.PADDLE_API_KEY };
+    let customerId = cust?.paddle_customer_id;
+    if (!customerId) {
+      const rc = await resolveCheckoutCustomer(cfg, {
+        email: account.user.email!, userId: account.user.id,
+        ownerOf: async (id) => (await db.select<{ user_id: string }>('paddle_customers', `paddle_customer_id=${eq(id)}&environment=${eq(penv)}&select=user_id&limit=1`))[0]?.user_id ?? null,
+      });
+      if ('conflict' in rc) {
+        // o e-mail desta conta já pertence a um cliente Paddle ligado a outra conta: não se cria checkout
+        console.error('paddle_checkout_customer_conflict', JSON.stringify({ env: penv, code: rc.conflict }));
+        return json({ error: rc.conflict }, 409);
+      }
+      customerId = rc.customerId;
+    }
+    const t = await createCheckoutTransaction(cfg, { priceId: price.paddle_price_id, userId: account.user.id, customerId });
     return json({ transactionId: t.id });
   } catch (e) {
     // Registo estruturado e seguro: estado/código/pedido da Paddle, sem chave, tokens, cookies, e-mail nem user_id.

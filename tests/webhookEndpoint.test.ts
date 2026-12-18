@@ -9,7 +9,7 @@ const real = globalThis.fetch; const realErr = console.error;
 afterEach(() => { globalThis.fetch = real; console.error = realErr; });
 
 type Rpc = { status: number; body: unknown };
-function setup(rpc: Rpc) {
+function setup(rpc: Rpc, mappedTo?: string) {
   const writes: { method: string; table: string; body: unknown }[] = []; const rpcBodies: unknown[] = []; const logs: string[] = [];
   console.error = (...a: unknown[]) => { logs.push(a.map(String).join(' ')); };
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
@@ -19,6 +19,7 @@ function setup(rpc: Rpc) {
     const table = url.pathname.replace('/rest/v1/', '');
     if (m !== 'GET' && m !== 'HEAD') { writes.push({ method: m, table, body: init?.body ? JSON.parse(String(init.body)) : null }); return j([], m === 'POST' ? 201 : 200); }
     if (table === 'plan_prices') return j([{ plan_id: 'vip', interval: 'month' }]);
+    if (table === 'paddle_customers' && mappedTo) return j([{ user_id: mappedTo }]);
     if (table === 'profiles') return j([{ id: USER }]);
     return j([]);
   }) as typeof fetch;
@@ -90,4 +91,18 @@ test('assinatura inválida: 401 e a função SQL nem é chamada', async () => {
   const s = setup(NEW);
   const r = await post(subEvent('subscription.created', '2026-12-10T10:00:01Z'), true);
   assert.equal(r.status, 401); assert.equal(s.rpcBodies.length, 0); assert.deepEqual(s.writes, []);
+});
+
+test('conflito de identidade: 200, nada gravado (sem subscrição, sem ligação), evento fica por concluir e o registo traz só identificadores', async () => {
+  const OTHER = '22222222-2222-4222-8222-222222222222';
+  const { writes, logs } = setup(NEW, OTHER); // o cliente ctm_1 pertence a OTHER; custom_data = USER
+  const r = await post(subEvent('subscription.created', '2026-12-10T10:00:01Z', { price: PRICE_MONTH, userId: USER, customer: 'ctm_1' }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { received: true, result: 'conflict' });
+  assert.deepEqual(writes.map((w) => w.table), ['paddle_events'], 'só o estado do evento é atualizado');
+  const w = writes[0].body as { processed: boolean; error: string };
+  assert.equal(w.processed, false); assert.equal(w.error, 'CONFLICT:customer_user_mismatch');
+  const line = logs.find((l) => l.startsWith('paddle_identity_conflict'))!;
+  const o = JSON.parse(line.slice('paddle_identity_conflict '.length));
+  assert.deepEqual([o.code, o.customerId, o.customUserId, o.mappedUserId], ['customer_user_mismatch', 'ctm_1', USER, OTHER]);
 });

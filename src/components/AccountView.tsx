@@ -8,6 +8,7 @@ import { setFlash } from '../saas/flash';
 import { CheckoutNotice } from './SiteFooter';
 import { explainBillingError, getBillingConfig, openPortal, startCheckout, type BillingConfig } from '../saas/paddle';
 import { home, type Route } from '../saas/router';
+import { clearUnlockIntent, FEATURE_LABEL, readUnlockIntent } from '../saas/unlockIntent';
 import type { Session } from '../saas/session';
 import { NIAlert, NIArrow, NICard, NICheck, NIClock, NICrown, NIGear, NIOut } from './NavIcons';
 import { Avatar, StyleControls, type EditorState } from './Shell';
@@ -121,6 +122,8 @@ function Banner({ kind, icon, children, action }: { kind: 'info' | 'warn' | 'err
 
 function Overview({ session, identity, txs, loading, onGo }: { session: Session; identity: Identity; txs: Tx[] | null; loading: boolean; onGo: (r: Route) => void }) {
   const vip = session.entitlements.plan === 'vip';
+  const [intent] = useState(readUnlockIntent);
+  useEffect(() => { if (vip) clearUnlockIntent(); }, [vip]);
   const sub = session.subscription;
   const first = identity?.name?.split(' ')[0] ?? null;
   const paid = txs?.filter((t) => t.status === 'completed' || t.status === 'paid') ?? [];
@@ -174,6 +177,8 @@ function PlanSection({ session, billing, accessToken, onChanged }: { session: Se
   const [msg, setMsg] = useState<{ k: 'ok' | 'err' | 'info'; t: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const vip = session.entitlements.plan === 'vip';
+  const [intent] = useState(readUnlockIntent);
+  useEffect(() => { if (vip) clearUnlockIntent(); }, [vip]);
   const sub = session.subscription;
   const monthly = billing?.prices?.find((p) => p.interval === 'month');
   const price = priceLabel(monthly?.amount, monthly?.currency_code);
@@ -216,6 +221,13 @@ function PlanSection({ session, billing, accessToken, onChanged }: { session: Se
         </section>
       )}
       {msg && <p className={`note ${msg.k}`} role="status">{msg.t}</p>}
+      {intent && (
+        <p className={`note ${vip ? 'ok' : 'info'}`} role="status">
+          {vip
+            ? `${FEATURE_LABEL[intent]} está desbloqueado. Volte ao Studio: o efeito já fica aplicado às suas músicas.`
+            : `${FEATURE_LABEL[intent]} é exclusivo do plano VIP. Ative o VIP abaixo para o usar nas suas músicas e exportar em MP4.`}
+        </p>
+      )}
 
       <div className="plans">
         <section className={`plan ${!vip ? 'cur' : ''}`}>

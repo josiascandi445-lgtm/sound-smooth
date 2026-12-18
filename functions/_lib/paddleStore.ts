@@ -24,7 +24,7 @@ export class SupabasePaddleStore implements PaddleStore {
   }
 
   async finishEvent(eventId: string, error: string | null): Promise<void> {
-    const failed = !!error && error.startsWith('ERROR');
+    const failed = !!error && (error.startsWith('ERROR') || error.startsWith('CONFLICT')); // CONFLICT fica por concluir: um reenvio da Paddle volta a avaliá-lo
     await this.db.update('paddle_events', `event_id=${eq(eventId)}`, { processed: !failed, error, processed_at: failed ? null : new Date().toISOString() });
   }
 
@@ -38,8 +38,14 @@ export class SupabasePaddleStore implements PaddleStore {
     return r.length > 0;
   }
 
-  async linkCustomer(userId: string, customerId: string): Promise<void> {
-    await this.db.upsert('paddle_customers', { user_id: userId, paddle_customer_id: customerId, environment: this.env }, 'paddle_customer_id,environment');
+  /** Nunca re-aponta um cliente já ligado: insere só se não existir (PK paddle_customer_id+environment) e lê sempre o dono real. */
+  async linkCustomer(userId: string, customerId: string): Promise<'linked' | 'exists' | 'conflict'> {
+    const owner = await this.userIdForCustomer(customerId);
+    if (owner) return owner === userId ? 'exists' : 'conflict';
+    const inserted = await this.db.insertIfAbsent('paddle_customers', { user_id: userId, paddle_customer_id: customerId, environment: this.env });
+    if (inserted) return 'linked';
+    // perdeu uma corrida com outro evento: o dono é quem ganhou
+    return (await this.userIdForCustomer(customerId)) === userId ? 'exists' : 'conflict';
   }
 
   async planForPrice(priceId: string): Promise<{ planId: PlanId; interval: 'month' | 'year' } | null> {

@@ -158,6 +158,45 @@ export async function createCheckoutTransaction(
   return call<{ id: string }>(cfg, 'POST', '/transactions', body);
 }
 
+export interface PaddleCustomer { id: string; email?: string; status?: string }
+
+/** Clientes Paddle com este e-mail (a Paddle compara o e-mail sem distinguir maiúsculas). */
+export function findPaddleCustomersByEmail(cfg: PaddleApiConfig, email: string): Promise<PaddleCustomer[]> {
+  return call<PaddleCustomer[]>(cfg, 'GET', `/customers?email=${encodeURIComponent(email)}`);
+}
+
+export function createPaddleCustomer(cfg: PaddleApiConfig, args: { email: string; userId: string }): Promise<PaddleCustomer> {
+  return call<PaddleCustomer>(cfg, 'POST', '/customers', { email: args.email, custom_data: { user_id: args.userId } });
+}
+
+export type CheckoutCustomer = { customerId: string } | { conflict: 'customer_belongs_to_another_account' };
+
+/**
+ * Cliente Paddle a usar no checkout de uma conta que ainda não tem ligação guardada. O e-mail vem SEMPRE da conta autenticada
+ * (nunca do browser): procura o cliente com esse e-mail ou cria-o. Como a transação passa a levar este customer_id, o checkout
+ * já não pergunta nem aceita outro e-mail para esta compra. Se o cliente encontrado pertence a OUTRA conta, recusa.
+ * `ownerOf` devolve o utilizador ligado a esse cliente (paddle_customers) ou null.
+ */
+export async function resolveCheckoutCustomer(
+  cfg: PaddleApiConfig,
+  args: { email: string; userId: string; ownerOf: (paddleCustomerId: string) => Promise<string | null> },
+): Promise<CheckoutCustomer> {
+  const wanted = args.email.trim().toLowerCase();
+  const pick = (list: PaddleCustomer[]) => list.find((c) => c.email?.trim().toLowerCase() === wanted && c.status !== 'archived');
+  let c = pick(await findPaddleCustomersByEmail(cfg, args.email.trim()));
+  if (!c) {
+    try { c = await createPaddleCustomer(cfg, { email: args.email.trim(), userId: args.userId }); } catch (e) {
+      // 409 = o e-mail passou a existir entretanto (corrida) → voltar a procurar
+      if (!(e instanceof PaddleApiError) || e.status !== 409) throw e;
+      c = pick(await findPaddleCustomersByEmail(cfg, args.email.trim()));
+      if (!c) throw e;
+    }
+  }
+  const owner = await args.ownerOf(c.id);
+  if (owner && owner !== args.userId) return { conflict: 'customer_belongs_to_another_account' };
+  return { customerId: c.id };
+}
+
 export interface PortalLinks {
   overview: string | null;
   cancel: string | null;

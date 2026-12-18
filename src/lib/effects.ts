@@ -13,6 +13,7 @@ export const PREMIUM_LYRIC_EFFECTS: { id: LyricEffect; label: string; hint: stri
   { id: 'wave', label: 'Onda', hint: 'Cada palavra sobe e desce ao ser cantada' },
   { id: 'pulse', label: 'Pulso', hint: 'A palavra cresce e brilha ao ritmo da voz' },
   { id: 'reveal', label: 'Revelar', hint: 'As palavras sobem para o lugar e acendem' },
+  { id: 'editletter', label: 'Edit Letter', hint: 'Tipografia cinética a ecrã inteiro: palavras gigantes e letras que se editam ao ritmo da música' },
 ];
 
 export const ALL_LYRIC_EFFECTS = [...LYRIC_EFFECTS, ...PREMIUM_LYRIC_EFFECTS];

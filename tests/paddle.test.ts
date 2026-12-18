@@ -174,12 +174,107 @@ test('fora de ordem: a transação de renovação antiga não reativa subscriç�
   assert.equal(s.subs.get('sub_1')!.status, 'canceled');
 });
 
-test('a ligação cliente↔utilizador criada no servidor prevalece sobre custom_data', async () => {
+test('cliente de uma conta com custom_data de outra: CONFLITO, sem VIP, sem alterar a ligação, registado', async () => {
+  const s = new MemoryStore();
+  s.customers.set('ctm_1', USER); // cliente do Bug Original
+  const ev = subEvent('subscription.created', '2026-12-10T10:00:00Z', { userId: OTHER_USER }); // compra iniciada pela Josiasc
+  const r = await handlePaddleEvent(ev, s);
+  assert.equal(r.status, 'conflict');
+  assert.equal(r.status === 'conflict' && r.detail, 'customer_user_mismatch');
+  assert.deepEqual(r.status === 'conflict' && r.info, { customerId: 'ctm_1', customUserId: OTHER_USER, mappedUserId: USER, ownerUserId: null });
+  assert.equal(s.subs.size, 0, 'nenhuma subscrição gravada');
+  assert.equal(planAt(s, '2026-12-10T12:00:00Z', USER), 'free');
+  assert.equal(planAt(s, '2026-12-10T12:00:00Z', OTHER_USER), 'free');
+  assert.equal(s.customers.get('ctm_1'), USER, 'ligação intacta');
+  assert.deepEqual(s.events.get(ev.event_id), { processed: false, error: 'CONFLICT:customer_user_mismatch' });
+});
+
+test('conflito: o reenvio da Paddle volta a ser avaliado (não é "duplicate") e passa quando a causa é resolvida', async () => {
   const s = new MemoryStore();
   s.customers.set('ctm_1', USER);
-  await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z', { userId: OTHER_USER }), s);
+  const ev = subEvent('subscription.created', '2026-12-10T10:00:00Z', { userId: OTHER_USER });
+  assert.equal((await handlePaddleEvent(ev, s)).status, 'conflict');
+  assert.equal((await handlePaddleEvent(ev, s)).status, 'conflict'); // ainda em conflito
+  s.customers.delete('ctm_1'); // intervenção manual
+  assert.equal((await handlePaddleEvent(ev, s)).status, 'processed');
+  assert.equal(s.subs.get('sub_1')!.userId, OTHER_USER);
+  assert.equal(s.customers.get('ctm_1'), OTHER_USER);
+  assert.equal((await handlePaddleEvent(ev, s)).status, 'duplicate'); // agora sim, idempotente
+});
+
+test('custom_data.user_id é a identidade principal quando o cliente ainda não está ligado; o cliente fica ligado a essa conta', async () => {
+  const s = new MemoryStore();
+  const r = await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z', { userId: OTHER_USER, customer: 'ctm_9' }), s);
+  assert.equal(r.status, 'processed');
+  assert.equal(s.subs.get('sub_1')!.userId, OTHER_USER);
+  assert.equal(s.customers.get('ctm_9'), OTHER_USER);
+  assert.equal(planAt(s, '2026-12-10T12:00:00Z', OTHER_USER), 'vip');
+  assert.equal(planAt(s, '2026-12-10T12:00:00Z', USER), 'free');
+});
+
+test('sem custom_data usa-se o dono do cliente (compat. com subscrições antigas/portal)', async () => {
+  const s = new MemoryStore();
+  s.customers.set('ctm_1', USER);
+  assert.equal((await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z', { userId: null }), s)).status, 'processed');
   assert.equal(s.subs.get('sub_1')!.userId, USER);
-  assert.equal(planAt(s, '2026-12-10T12:00:00Z', OTHER_USER), 'free');
+});
+
+test('custom_data de uma conta que não existe não conta: usa-se o dono do cliente', async () => {
+  const s = new MemoryStore();
+  s.customers.set('ctm_1', USER);
+  const r = await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z', { userId: '99999999-9999-4999-8999-999999999999' }), s);
+  assert.equal(r.status, 'processed');
+  assert.equal(s.subs.get('sub_1')!.userId, USER);
+});
+
+test('subscrição já guardada de uma conta: evento com custom_data de outra → conflito, estado e VIP não mudam', async () => {
+  const s = new MemoryStore();
+  await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z'), s); // USER, ctm_1 ligado
+  const before = structuredClone(s.subs.get('sub_1'));
+  const r = await handlePaddleEvent(subEvent('subscription.canceled', '2026-12-11T10:00:00Z', { status: 'canceled', userId: OTHER_USER, customer: 'ctm_7' }), s);
+  assert.equal(r.status, 'conflict');
+  assert.deepEqual(s.subs.get('sub_1'), before);
+  assert.equal(s.customers.has('ctm_7'), false, 'cliente novo não é ligado num evento em conflito');
+  assert.equal(planAt(s, '2026-12-11T12:00:00Z', USER), 'vip');
+});
+
+test('linkCustomer nunca re-aponta um cliente (a proteção vale também sem custom_data)', async () => {
+  const s = new MemoryStore();
+  s.customers.set('ctm_1', USER);
+  assert.equal(await s.linkCustomer(OTHER_USER, 'ctm_1'), 'conflict');
+  assert.equal(s.customers.get('ctm_1'), USER);
+  assert.equal(await s.linkCustomer(USER, 'ctm_1'), 'exists');
+  assert.equal(await s.linkCustomer(USER, 'ctm_2'), 'linked');
+});
+
+test('transação em conflito: registo financeiro sem conta, sem prolongar a subscrição de ninguém', async () => {
+  const s = new MemoryStore();
+  await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z', { end: '2027-01-10T10:00:00Z' }), s);
+  const r = await handlePaddleEvent(txnEvent('transaction.completed', '2027-01-10T09:00:00Z', { origin: 'subscription_recurring', end: '2027-02-10T10:00:00Z', userId: OTHER_USER }), s);
+  assert.equal(r.status, 'conflict');
+  assert.equal([...s.txns.values()][0].userId, null);
+  assert.equal(s.subs.get('sub_1')!.currentPeriodEnd, '2027-01-10T10:00:00Z');
+});
+
+test('renovação, cancelamento agendado e cancelamento final continuam a funcionar com identidades coerentes', async () => {
+  const s = new MemoryStore();
+  await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z', { end: '2027-01-10T10:00:00Z' }), s);
+  const r = await handlePaddleEvent(txnEvent('transaction.completed', '2027-01-10T09:00:00Z', { origin: 'subscription_recurring', end: '2027-02-10T10:00:00Z' }), s);
+  assert.equal(r.status, 'processed');
+  assert.equal(s.subs.get('sub_1')!.currentPeriodEnd, '2027-02-10T10:00:00Z');
+  await handlePaddleEvent(subEvent('subscription.updated', '2027-01-15T10:00:00Z', { cancel: true, end: '2027-02-10T10:00:00Z' }), s);
+  assert.equal(s.subs.get('sub_1')!.cancelAtPeriodEnd, true);
+  assert.equal(planAt(s, '2027-02-01T00:00:00Z'), 'vip');
+  await handlePaddleEvent(subEvent('subscription.canceled', '2027-02-10T10:00:00Z', { status: 'canceled', canceledAt: '2027-02-10T10:00:00Z' }), s);
+  assert.equal(planAt(s, '2027-02-11T00:00:00Z'), 'free');
+  assert.equal(s.customers.get('ctm_1'), USER);
+});
+
+test('reembolso (transaction.updated/adjustment) de outra conta nunca altera o VIP da conta dona', async () => {
+  const s = new MemoryStore();
+  await handlePaddleEvent(subEvent('subscription.created', '2026-12-10T10:00:00Z'), s);
+  await handlePaddleEvent(txnEvent('transaction.updated', '2026-12-12T10:00:00Z', { status: 'canceled', userId: OTHER_USER }), s);
+  assert.equal(planAt(s, '2026-12-12T12:00:00Z'), 'vip');
 });
 
 test('eventos desconhecidos ou malformados são ignorados sem erro', async () => {

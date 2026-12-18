@@ -3,7 +3,8 @@ import { activeIndex } from '../lib/lrc';
 import { wordProgress, wordsFor } from '../lib/wordSync';
 import { shade } from '../lib/palette';
 import { ICONS } from './iconPaths';
-import { DEFAULT_TYPO, isPremiumEffect, wordFx, type LayoutId, type LyricEffectId, type Typo } from '../../shared/style';
+import { buildScenes, drawEditLetter } from '../lib/editLetter';
+import { DEFAULT_TYPO, isEditLetter, isPremiumEffect, wordFx, type LayoutId, type LyricEffectId, type Typo } from '../../shared/style';
 
 export interface SceneInput {
   layout: LayoutId;
@@ -169,7 +170,9 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
   const bv: 1 | 2 = v === 1 ? 1 : 2; // fundo: 01 usa a variante vermelha; os restantes a escura
   const typo = input.typo ?? DEFAULT_TYPO;
   const lh = typo.lineHeight / 100;
-  const prem = isPremiumEffect(input.effect);
+  const prem = isPremiumEffect(input.effect) && !isEditLetter(input.effect);
+  // Edit Letter redesenha o ecrã inteiro (sem capa, cabeçalho nem controlos), exatamente como a pré-visualização
+  const elScenes = isEditLetter(input.effect) ? buildScenes(input.lyrics) : null;
   const layer = document.createElement('canvas');
   layer.width = W;
   layer.height = H;
@@ -534,6 +537,10 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
   return {
     draw(t: number, energy: number) {
       ctx.clearRect(0, 0, W, H);
+      if (elScenes) {
+        drawEditLetter(ctx, W, H, t + input.offset, elScenes, { font: input.lyricFont, typo, title: input.title, artist: input.artist });
+        return;
+      }
       drawBackground(t, energy);
       const tt = t + input.offset;
       if (v === 1) drawLayout1(t, tt);

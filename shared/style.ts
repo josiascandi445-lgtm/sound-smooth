@@ -1,9 +1,11 @@
 // Estilo da legenda partilhado entre interface, exportação e backend (validação). Sem dependências de browser.
 import type { PlanFeatures } from './entitlements';
 
-export type LyricEffectId = 'normal' | 'soft' | 'fluid' | 'wave' | 'pulse' | 'reveal';
+export type LyricEffectId = 'normal' | 'soft' | 'fluid' | 'wave' | 'pulse' | 'reveal' | 'editletter';
 export const FREE_EFFECTS: LyricEffectId[] = ['normal', 'soft', 'fluid'];
-export const PREMIUM_EFFECTS: LyricEffectId[] = ['wave', 'pulse', 'reveal'];
+export const PREMIUM_EFFECTS: LyricEffectId[] = ['wave', 'pulse', 'reveal', 'editletter'];
+/** Efeito que redesenha o ecrã inteiro (tipografia cinética) em vez de preencher a legenda do layout. */
+export const isEditLetter = (e: LyricEffectId): boolean => e === 'editletter';
 export const ALL_EFFECTS: LyricEffectId[] = [...FREE_EFFECTS, ...PREMIUM_EFFECTS];
 export const isEffect = (v: unknown): v is LyricEffectId => typeof v === 'string' && (ALL_EFFECTS as string[]).includes(v);
 export const isPremiumEffect = (e: LyricEffectId): boolean => PREMIUM_EFFECTS.includes(e);

@@ -37,11 +37,15 @@ export class MemoryStore implements PaddleStore {
     return { result: e.processed ? 'done' : 'retry', erased };
   }
   async finishEvent(id: string, error: string | null) {
-    this.events.set(id, { processed: !error?.startsWith('ERROR'), error });
+    this.events.set(id, { processed: !(error?.startsWith('ERROR') || error?.startsWith('CONFLICT')), error });
   }
   async userIdForCustomer(c: string) { return this.customers.get(c) ?? null; }
   async userExists(u: string) { return this.users.has(u); }
-  async linkCustomer(u: string, c: string) { this.customers.set(c, u); }
+  async linkCustomer(u: string, c: string): Promise<'linked' | 'exists' | 'conflict'> {
+    const o = this.customers.get(c);
+    if (o) return o === u ? 'exists' : 'conflict';
+    this.customers.set(c, u); return 'linked';
+  }
   async planForPrice(p: string) { return this.prices[p] ?? null; }
   async getSubscription(id: string) { return this.subs.get(id) ?? null; }
   async saveSubscription(r: StoredSubscription) {
@@ -80,7 +84,7 @@ export function subEvent(
 export function txnEvent(
   type: string,
   at: string,
-  o: Partial<{ id: string; status: string; origin: string; subId: string; customer: string; start: string; end: string }> = {},
+  o: Partial<{ id: string; status: string; origin: string; subId: string; customer: string; start: string; end: string; userId: string | null }> = {},
 ): PaddleEvent {
   n++;
   return {
@@ -95,7 +99,7 @@ export function txnEvent(
       customer_id: o.customer ?? 'ctm_1',
       currency_code: 'USD',
       details: { totals: { total: '599' } },
-      custom_data: { user_id: USER },
+      custom_data: o.userId === null ? null : { user_id: o.userId ?? USER },
       ...(o.end ? { billing_period: { starts_at: o.start ?? at, ends_at: o.end } } : {}),
     },
   };

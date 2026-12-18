@@ -163,10 +163,14 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, typo, 
         Duração: {len}s de {total}s.
       </p>
 
-      <label className="chk">
-        <input type="checkbox" checked={controls} disabled={status === 'running'} onChange={(e) => setControls(e.target.checked)} />
-        Incluir controlos no vídeo
-      </label>
+      {effect === 'editletter' ? (
+        <p className="hint">Edit Letter exporta a composição a ecrã inteiro, sem capa nem controlos.</p>
+      ) : (
+        <label className="chk">
+          <input type="checkbox" checked={controls} disabled={status === 'running'} onChange={(e) => setControls(e.target.checked)} />
+          Incluir controlos no vídeo
+        </label>
+      )}
 
       {!t.synced && t.lyrics.length > 0 && (
         <p className="hint">A letra desta música não está sincronizada, por isso não aparece no vídeo. Sincronize-a no painel Letra.</p>

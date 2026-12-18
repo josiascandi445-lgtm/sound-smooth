@@ -111,3 +111,21 @@ Quando a Paddle recusa um pedido, o backend deixa de devolver só `checkout_fail
 | `rate_limit`, `server`, `network` | 429, 5xx, sem resposta | `network_error`, `non_json_response` |
 
 A mensagem "falta o Default payment link" só aparece quando a Paddle devolve esse código. Sandbox e Live usam a mesma lógica (`PADDLE_ENV`); a chave de um ambiente nunca é aceite no outro.
+
+## Associação conta ↔ cliente Paddle (proteções)
+
+- **Checkout** (`functions/api/billing/checkout.ts`): o e-mail é sempre o da conta autenticada (nunca vem do browser). Se a conta não tem
+  cliente ligado, procura-se/cria-se o cliente Paddle com esse e-mail e a transação leva `customer_id` + `custom_data.user_id` (servidor).
+  Se esse cliente já pertence a outra conta, o checkout é recusado (409 `customer_belongs_to_another_account`).
+- **Webhook** (`shared/paddle.ts`, `resolveIdentity`): cruza `custom_data.user_id` (validado), o dono em `paddle_customers` e o dono da subscrição.
+  Se discordarem → **conflito**: não grava subscrição, não liga clientes, não prolonga nada; transações ficam registadas sem conta.
+  O evento fica `processed=false`, `error='CONFLICT:<código>'` (HTTP 200) e o log `paddle_identity_conflict` traz os identificadores.
+  Depois de resolver a causa, reenviar o evento a partir da Paddle (Notifications → Replay) volta a avaliá-lo.
+- **Ligação de clientes** (`linkCustomer`): só insere; nunca re-aponta um cliente já ligado a outra conta.
+
+Investigar conflitos (só leitura):
+
+```sql
+select event_id, event_type, occurred_at, payload #>> '{data,customer_id}' as customer, payload #>> '{data,subscription_id}' as sub, error
+from paddle_events where error like 'CONFLICT:%' order by received_at desc;
+```

@@ -21,6 +21,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // armazenamento indisponível (ex.: migração 0004 por aplicar): nada foi guardado, 503 para a Paddle repetir.
   // O código de erro vai para o registo (sem payload nem dados pessoais).
   if (r.status === 'unavailable') { console.error('paddle_webhook_storage_unavailable', JSON.stringify({ reason: r.detail })); return json({ received: false, error: 'storage_unavailable' }, 503); }
+  // identidades em conflito: nada foi atribuído. Registo estruturado (só identificadores opacos, sem payload nem e-mails) para investigar;
+  // na BD o evento fica em paddle_events com error='CONFLICT:…' e processed=false. 200 para a Paddle não repetir em ciclo.
+  if (r.status === 'conflict') {
+    console.error('paddle_identity_conflict', JSON.stringify({ code: r.detail, eventId: ev.event_id, eventType: ev.event_type, ...r.info }));
+    return json({ received: true, result: 'conflict' });
+  }
   // erro → 500 para a Paddle repetir; tudo o resto → 200
   if (r.status === 'error') return json({ received: false }, 500);
   return json({ received: true, result: r.status });

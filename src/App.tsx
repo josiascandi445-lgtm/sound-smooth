@@ -9,7 +9,9 @@ import { HistoryPanel, LyricsPanel, PresetsPanel, QueuePanel, StylePanel } from 
 import { ExportPanel } from './components/ExportPanel';
 import { loadSavedEffect, loadSavedTypo, saveEffect, saveTypo, type LyricEffect } from './lib/effects';
 import { loadSavedPresets, savePresetsLocal } from './lib/presets';
-import { EffectContext } from './lib/styleContext';
+import { EffectContext, TypoContext } from './lib/styleContext';
+import { EditLetterDemo } from './components/EditLetterDemo';
+import { setUnlockIntent } from './saas/unlockIntent';
 import { restrictStyle, type LayoutId, type StylePreset, type Typo } from '../shared/style';
 import { LYRIC_FONTS, ensureFont, fontById, fontStack, loadSavedFontId, saveFontId } from './lib/fonts';
 import { useSession } from './saas/session';
@@ -38,6 +40,7 @@ export default function App() {
   const route = useRoute();
   const [record, setRecord] = useState(false);
   const [hideUi, setHideUi] = useState(false);
+  const [editDemo, setEditDemo] = useState(false);
   const [fill, setFill] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [fontId, setFontId] = useState(loadSavedFontId);
@@ -191,6 +194,7 @@ export default function App() {
     layout: eff.layout, setLayout, effect: eff.effect, setEffect: chooseEffect, bgMode, setBgMode, fontId, setFont: chooseFont,
     typo: eff.typo, setTypo, features, presets,
     onUpgrade: () => { setPanel(null); go('/conta/plano'); },
+    onEditLetterDemo: () => { setPanel(null); setEditDemo(true); },
     openPresets: () => setPanel('presets'),
   };
   const applyPreset = (pr: StylePreset) => {
@@ -254,7 +258,9 @@ export default function App() {
             <Home onUpload={() => fileRef.current?.click()} go={go} authEnabled={auth.enabled} signedIn={!!auth.session} plan={plan} />
           ) : (
             <EffectContext.Provider value={eff.effect}>
-              <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
+              <TypoContext.Provider value={eff.typo}>
+                <Layout p={p} palette={palette} hideControls={record && hideUi} fill={record && fill} />
+              </TypoContext.Provider>
             </EffectContext.Provider>
           )}
         </main>
@@ -279,6 +285,19 @@ export default function App() {
           <button type="button" className="btn" onClick={() => setFill((v) => !v)}>{fill ? 'Proporção do layout' : 'Preencher ecrã'}</button>
           <small>H ou duplo clique para mostrar/ocultar · Esc para sair</small>
         </div>
+      )}
+
+      {!record && editDemo && !features.effectsPremium && (
+        <EditLetterDemo
+          onClose={() => setEditDemo(false)}
+          onCreate={() => {
+            // o efeito fica escolhido (só entra em vigor com VIP, restrictStyle) e a página do plano mostra de onde veio o pedido
+            chooseEffect('editletter');
+            setUnlockIntent('editletter');
+            setEditDemo(false);
+            go('/conta/plano');
+          }}
+        />
       )}
 
       {!record && panel && <button type="button" className="scrim" aria-label="Fechar painel" onClick={closePanel} />}

@@ -12,7 +12,9 @@ const realErr = console.error;
 afterEach(() => { globalThis.fetch = real; console.error = realErr; });
 
 type Paddle = { status: number; body: unknown } | 'throw';
-function setup(paddle: Paddle, opts: { customer?: boolean } = {}) {
+type PCust = { id: string; email: string; status?: string };
+function setup(paddle: Paddle, opts: { customer?: boolean; paddleCustomers?: PCust[]; owners?: Record<string, string>; createConflict?: boolean } = {}) {
+  const sent: { path: string; body: Record<string, unknown> | null }[] = [];
   const logs: string[] = [];
   console.error = (...a: unknown[]) => { logs.push(a.map(String).join(' ')); };
   const paddleCalls: string[] = [];
@@ -22,16 +24,30 @@ function setup(paddle: Paddle, opts: { customer?: boolean } = {}) {
     if (url.pathname === '/auth/v1/user') return json({ id: UID, email: 'maria@exemplo.com', email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: { name: 'Maria' } });
     if (url.hostname === 'sandbox-api.paddle.com') {
       paddleCalls.push(`${init?.method} ${url.pathname}`);
+      const b = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+      sent.push({ path: url.pathname + url.search, body: b });
+      if (url.pathname === '/customers' && init?.method === 'GET') {
+        const e = (url.searchParams.get('email') ?? '').toLowerCase();
+        return json({ data: (opts.paddleCustomers ?? []).filter((c) => c.email.toLowerCase() === e) });
+      }
+      if (url.pathname === '/customers' && init?.method === 'POST') {
+        if (opts.createConflict) return json({ error: { code: 'customer_already_exists', detail: 'conflict' } }, 409);
+        return json({ data: { id: 'ctm_new', email: (b as { email: string }).email, status: 'active' } }, 201);
+      }
       if (paddle === 'throw') throw new TypeError('fetch failed');
       return json(paddle.body, paddle.status);
     }
     const table = url.pathname.replace('/rest/v1/', '');
     if (table === 'plan_prices') return json([{ paddle_price_id: 'pri_01m9rh4y49a7cpezjqbww8r0kc' }]);
-    if (table === 'paddle_customers') return json(opts.customer ? [{ paddle_customer_id: 'ctm_1' }] : []);
+    if (table === 'paddle_customers') {
+      const q = url.searchParams.get('paddle_customer_id');
+      if (q) { const id = q.replace('eq.', ''); return json(opts.owners?.[id] ? [{ user_id: opts.owners[id] }] : []); }
+      return json(opts.customer ? [{ paddle_customer_id: 'ctm_1' }] : []);
+    }
     if (table === 'profiles') return json([{ name: 'Maria', status: 'active' }]);
     return json([]);
   }) as typeof fetch;
-  return { logs, paddleCalls };
+  return { logs, paddleCalls, sent };
 }
 const req = (path: string, body: unknown) => new Request(`https://a.test${path}`, { method: 'POST', headers: { authorization: 'Bearer good', 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const doCheckout = async (env = ENV) => (await checkout({ request: req('/api/billing/checkout', { interval: 'month' }), env } as never)) as Response;
@@ -42,7 +58,53 @@ test('checkout: sucesso devolve o id da transação criada na Paddle Sandbox', a
   const r = await doCheckout();
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { transactionId: 'txn_01abc' });
+  assert.deepEqual(paddleCalls, ['GET /customers', 'POST /customers', 'POST /transactions']);
+});
+
+const txnBody = (sent: { path: string; body: Record<string, unknown> | null }[]) => sent.find((x) => x.path === '/transactions')!.body!;
+
+test('checkout: o e-mail é o da conta autenticada; a transação leva o customer_id e custom_data.user_id do servidor', async () => {
+  const { sent } = setup({ status: 201, body: { data: { id: 'txn_1' } } });
+  const r = await checkout({ request: req('/api/billing/checkout', { interval: 'month', email: 'bugoriginal4@gmail.com', customerId: 'ctm_outro', userId: 'x' }), env: ENV } as never) as Response;
+  assert.equal(r.status, 200);
+  const find = sent.find((x) => x.path.startsWith('/customers?'))!;
+  assert.equal(new URL('https://x' + find.path).searchParams.get('email'), 'maria@exemplo.com');
+  assert.equal((sent.find((x) => x.path === '/customers' && x.body)!.body as { email: string }).email, 'maria@exemplo.com');
+  const t = txnBody(sent);
+  assert.equal(t.customer_id, 'ctm_new');
+  assert.deepEqual(t.custom_data, { user_id: UID });
+  assert.ok(!JSON.stringify(sent).includes('bugoriginal4') && !JSON.stringify(sent).includes('ctm_outro'), 'valores do browser ignorados');
+});
+
+test('checkout: cliente Paddle existente com o e-mail da conta e sem dono é reutilizado (sem criar outro)', async () => {
+  const { sent, paddleCalls } = setup({ status: 201, body: { data: { id: 'txn_1' } } }, { paddleCustomers: [{ id: 'ctm_7', email: 'Maria@Exemplo.com' }] });
+  assert.equal((await doCheckout()).status, 200);
+  assert.deepEqual(paddleCalls, ['GET /customers', 'POST /transactions']);
+  assert.equal(txnBody(sent).customer_id, 'ctm_7');
+});
+
+test('checkout: conta com cliente já ligado usa esse cliente (não consulta e-mails na Paddle)', async () => {
+  const { sent, paddleCalls } = setup({ status: 201, body: { data: { id: 'txn_1' } } }, { customer: true });
+  assert.equal((await doCheckout()).status, 200);
   assert.deepEqual(paddleCalls, ['POST /transactions']);
+  assert.equal(txnBody(sent).customer_id, 'ctm_1');
+});
+
+test('checkout: se o cliente com o e-mail desta conta pertence a OUTRA conta, recusa e não cria transação', async () => {
+  const { paddleCalls, logs } = setup({ status: 201, body: { data: { id: 'txn_1' } } }, { paddleCustomers: [{ id: 'ctm_7', email: 'maria@exemplo.com' }], owners: { ctm_7: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' } });
+  const r = await doCheckout();
+  assert.equal(r.status, 409);
+  assert.deepEqual(await r.json(), { error: 'customer_belongs_to_another_account' });
+  assert.ok(!paddleCalls.includes('POST /transactions'));
+  assert.ok(logs.some((l) => l.startsWith('paddle_checkout_customer_conflict')));
+});
+
+test('checkout: criação de cliente com 409 (corrida) volta a procurar em vez de falhar', async () => {
+  const { sent } = setup({ status: 201, body: { data: { id: 'txn_1' } } }, { paddleCustomers: [], createConflict: true });
+  // 1.ª procura vazia, criação 409, 2.ª procura continua vazia → erro controlado (502), nunca checkout com outro cliente
+  const r = await doCheckout();
+  assert.equal(r.status, 502);
+  assert.ok(!sent.some((x) => x.path === '/transactions'));
 });
 
 test('checkout: erro da Paddle chega ao browser como código real (não genérico) e fica registado sem segredos', async () => {

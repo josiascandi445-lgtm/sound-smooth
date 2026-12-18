@@ -120,7 +120,11 @@ export interface PaddleStore {
   finishEvent(eventId: string, error: string | null): Promise<void>;
   userIdForCustomer(paddleCustomerId: string): Promise<string | null>;
   userExists(userId: string): Promise<boolean>;
-  linkCustomer(userId: string, paddleCustomerId: string): Promise<void>;
+  /**
+   * Liga um cliente Paddle a uma conta SEM nunca alterar uma ligação existente: 'linked' (nova), 'exists' (já era desta conta)
+   * ou 'conflict' (o cliente já pertence a outra conta; nada foi alterado).
+   */
+  linkCustomer(userId: string, paddleCustomerId: string): Promise<'linked' | 'exists' | 'conflict'>;
   planForPrice(paddlePriceId: string): Promise<{ planId: PlanId; interval: 'month' | 'year' } | null>;
   getSubscription(paddleSubscriptionId: string): Promise<StoredSubscription | null>;
   saveSubscription(row: StoredSubscription): Promise<void>;
@@ -132,9 +136,21 @@ export type HandleResult =
   | { status: 'duplicate' }
   | { status: 'stale'; detail: string }
   | { status: 'ignored'; detail: string }
+  /**
+   * As identidades do evento não coincidem (custom_data.user_id × dono do cliente Paddle × dono da subscrição).
+   * Nada foi atribuído nem alterado; o evento fica por concluir na BD (CONFLICT:…) e a Paddle pode reenviá-lo depois de resolvido.
+   */
+  | { status: 'conflict'; detail: string; info: ConflictInfo }
   | { status: 'error'; detail: string }
   /** armazenamento indisponível: nada foi guardado nem processado; a Paddle deve repetir (503) */
   | { status: 'unavailable'; detail: string };
+
+export interface ConflictInfo {
+  customerId: string | null;
+  customUserId: string | null;
+  mappedUserId: string | null;
+  ownerUserId: string | null;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KNOWN_STATUS = new Set(['active', 'trialing', 'past_due', 'paused', 'canceled']);
@@ -159,7 +175,10 @@ export async function handlePaddleEvent(ev: PaddleEvent, store: PaddleStore): Pr
     else if (ev.event_type.startsWith('transaction.')) result = await applyTransaction(ev, store);
     else result = { status: 'ignored', detail: `unhandled_type:${ev.event_type}` };
 
-    await store.finishEvent(ev.event_id, result.status === 'ignored' || result.status === 'stale' ? result.detail : null);
+    await store.finishEvent(
+      ev.event_id,
+      result.status === 'ignored' || result.status === 'stale' ? result.detail : result.status === 'conflict' ? `CONFLICT:${result.detail}` : null,
+    );
     return result;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -168,14 +187,23 @@ export async function handlePaddleEvent(ev: PaddleEvent, store: PaddleStore): Pr
   }
 }
 
-async function resolveUser(store: PaddleStore, customerId: string | null, customUserId: unknown): Promise<string> {
-  // 1) ligação cliente↔utilizador criada no servidor; 2) custom_data.user_id definido pelo nosso backend na transação.
-  if (customerId) {
-    const mapped = await store.userIdForCustomer(customerId);
-    if (mapped) return mapped;
+/**
+ * Identidade da compra. Fontes: (1) custom_data.user_id, escrito pelo NOSSO servidor ao criar a transação (só vale se for um UUID
+ * de uma conta existente); (2) dono do cliente Paddle em paddle_customers; (3) dono da subscrição já guardada.
+ * Se houver duas ou mais contas diferentes entre estas fontes, NÃO se escolhe nenhuma (conflito): atribuir VIP à conta errada
+ * ou re-ligar um cliente em silêncio é pior do que esperar por uma verificação. `userId: null` = nenhuma fonte identifica a conta.
+ */
+async function resolveIdentity(
+  store: PaddleStore, customerId: string | null, customRaw: unknown, ownerUserId: string | null,
+): Promise<{ userId: string | null } | { conflict: string; info: ConflictInfo }> {
+  const customUserId = typeof customRaw === 'string' && UUID.test(customRaw) && (await store.userExists(customRaw)) ? customRaw : null;
+  const mappedUserId = customerId ? await store.userIdForCustomer(customerId) : null;
+  const distinct = new Set([customUserId, mappedUserId, ownerUserId].filter((x): x is string => !!x));
+  if (distinct.size > 1) {
+    const code = customUserId && mappedUserId && customUserId !== mappedUserId ? 'customer_user_mismatch' : 'subscription_owner_mismatch';
+    return { conflict: code, info: { customerId, customUserId, mappedUserId, ownerUserId } };
   }
-  if (typeof customUserId === 'string' && UUID.test(customUserId) && (await store.userExists(customUserId))) return customUserId;
-  throw new Error('user_not_resolved');
+  return { userId: [...distinct][0] ?? null };
 }
 
 async function applySubscription(ev: PaddleEvent, store: PaddleStore): Promise<HandleResult> {
@@ -192,7 +220,14 @@ async function applySubscription(ev: PaddleEvent, store: PaddleStore): Promise<H
   if (existing && time(ev.occurred_at) < time(existing.lastEventAt)) return { status: 'stale', detail: 'older_than_state' };
 
   const customerId = str(d.customer_id);
-  const userId = existing?.userId ?? (await resolveUser(store, customerId, d.custom_data?.user_id));
+  const idn = await resolveIdentity(store, customerId, d.custom_data?.user_id, existing?.userId ?? null);
+  if ('conflict' in idn) return { status: 'conflict', detail: idn.conflict, info: idn.info };
+  if (!idn.userId) throw new Error('user_not_resolved');
+  const userId = idn.userId;
+  // O cliente Paddle liga-se ANTES de gravar a subscrição e nunca é re-apontado para outra conta.
+  if (customerId && (await store.linkCustomer(userId, customerId)) === 'conflict') {
+    return { status: 'conflict', detail: 'customer_user_mismatch', info: { customerId, customUserId: userId, mappedUserId: await store.userIdForCustomer(customerId), ownerUserId: existing?.userId ?? null } };
+  }
 
   const sc = d.scheduled_change;
   const row: StoredSubscription = {
@@ -211,7 +246,6 @@ async function applySubscription(ev: PaddleEvent, store: PaddleStore): Promise<H
     lastEventAt: ev.occurred_at,
   };
   await store.saveSubscription(row);
-  if (customerId) await store.linkCustomer(userId, customerId);
   return { status: 'processed', detail: `${ev.event_type}→${row.status}` };
 }
 
@@ -234,11 +268,10 @@ async function applyTransaction(ev: PaddleEvent, store: PaddleStore): Promise<Ha
   const subId = str(d.subscription_id);
   const customerId = str(d.customer_id);
 
-  let userId: string | null = null;
-  if (customerId) userId = await store.userIdForCustomer(customerId);
-  if (!userId && typeof d.custom_data?.user_id === 'string' && UUID.test(d.custom_data.user_id) && (await store.userExists(d.custom_data.user_id))) {
-    userId = d.custom_data.user_id;
-  }
+  const owner = subId ? await store.getSubscription(subId) : null;
+  const idn = await resolveIdentity(store, customerId, d.custom_data?.user_id, owner?.userId ?? null);
+  const conflict = 'conflict' in idn ? idn : null;
+  const userId = 'conflict' in idn ? null : idn.userId; // em conflito o registo financeiro guarda-se SEM conta (nada é atribuído)
 
   await store.saveTransaction({
     paddleTransactionId: txnId,
@@ -251,11 +284,13 @@ async function applyTransaction(ev: PaddleEvent, store: PaddleStore): Promise<Ha
     occurredAt: ev.occurred_at,
   });
 
+  if (conflict) return { status: 'conflict', detail: conflict.conflict, info: conflict.info };
+
   // Renovação paga: prolonga o período e recupera de past_due, mesmo que subscription.updated se atrase.
   // (billing_period existe nas renovações; o cancelado/pausado nunca é reativado por aqui.)
   if (ev.event_type === 'transaction.completed' && d.origin === 'subscription_recurring' && subId && d.billing_period?.ends_at) {
     const sub = await store.getSubscription(subId);
-    if (sub && time(ev.occurred_at) >= time(sub.lastEventAt) && (sub.status === 'active' || sub.status === 'past_due')) {
+    if (sub && userId === sub.userId && time(ev.occurred_at) >= time(sub.lastEventAt) && (sub.status === 'active' || sub.status === 'past_due')) {
       const newEnd = str(d.billing_period.ends_at)!;
       await store.saveSubscription({
         ...sub,
