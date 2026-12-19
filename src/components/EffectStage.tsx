@@ -3,6 +3,7 @@ import type { Player } from '../usePlayer';
 import { TypoContext, useEffectId } from '../lib/styleContext';
 import { buildScenes, drawEditLetter } from '../lib/editLetter';
 import { buildStarScenes, drawEditStar } from '../lib/editStar';
+import { buildMoveScenes, drawSmartMove, type MoveScene } from '../lib/smartMove';
 import { buildSmartScenes, drawSmartBg, type SmartScene } from '../lib/smartBg';
 import { withWordTimings } from '../lib/wordSync';
 import type { ELScene } from '../lib/editLetter';
@@ -18,7 +19,7 @@ export function EffectStage({ p }: { p: Player }) {
   const typo = useContext(TypoContext);
   const t = p.current;
   const lines = useMemo(() => (t?.synced ? withWordTimings(t.lyrics, true) : []), [t?.id, t?.synced, t?.lyrics]); // eslint-disable-line react-hooks/exhaustive-deps
-  const scenes = useMemo(() => (fx === 'smartbg' ? buildSmartScenes(lines) : fx === 'editstar' ? buildStarScenes(lines) : buildScenes(lines)), [lines, fx]);
+  const scenes = useMemo(() => (fx === 'smartmove' ? buildMoveScenes(lines) : fx === 'smartbg' ? buildSmartScenes(lines) : fx === 'editstar' ? buildStarScenes(lines) : buildScenes(lines)), [lines, fx]);
   const live = useRef({ fx, scenes, typo, title: t?.title ?? '', artist: t?.artist ?? '', offset: t?.offset ?? 0 });
   live.current = { fx, scenes, typo, title: t?.title ?? '', artist: t?.artist ?? '', offset: t?.offset ?? 0 };
 
@@ -42,7 +43,8 @@ export function EffectStage({ p }: { p: Player }) {
       lastKey = key;
       const font = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font').trim() || 'Anton, system-ui, sans-serif';
       const o = { font, typo: L.typo, title: L.title, artist: L.artist };
-      if (L.fx === 'smartbg') drawSmartBg(ctx, w, h, now, L.scenes as SmartScene[], o);
+      if (L.fx === 'smartmove') drawSmartMove(ctx, w, h, now, L.scenes as MoveScene[], o);
+      else if (L.fx === 'smartbg') drawSmartBg(ctx, w, h, now, L.scenes as SmartScene[], o);
       else if (L.fx === 'editstar') drawEditStar(ctx, w, h, now, L.scenes as StarScene[], o);
       else drawEditLetter(ctx, w, h, now, L.scenes as ELScene[], o);
     };
@@ -53,5 +55,5 @@ export function EffectStage({ p }: { p: Player }) {
     return () => { alive = false; cancelAnimationFrame(raf); };
   }, [p.audio]);
 
-  return <canvas ref={ref} className="el-stage" aria-label={fx === 'smartbg' ? 'Fundo Inteligente' : fx === 'editstar' ? 'Edit Star' : 'Edit Letter'} role="img" />;
+  return <canvas ref={ref} className="el-stage" aria-label={fx === 'smartmove' ? 'Movimento Inteligente' : fx === 'smartbg' ? 'Fundo Inteligente' : fx === 'editstar' ? 'Edit Star' : 'Edit Letter'} role="img" />;
 }

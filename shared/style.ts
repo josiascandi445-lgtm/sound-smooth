@@ -1,15 +1,16 @@
 // Estilo da legenda partilhado entre interface, exportação e backend (validação). Sem dependências de browser.
 import type { PlanFeatures } from './entitlements';
 
-export type LyricEffectId = 'normal' | 'soft' | 'fluid' | 'wave' | 'pulse' | 'reveal' | 'editletter' | 'editstar' | 'smartbg';
+export type LyricEffectId = 'normal' | 'soft' | 'fluid' | 'wave' | 'pulse' | 'reveal' | 'editletter' | 'editstar' | 'smartbg' | 'smartmove';
 export const FREE_EFFECTS: LyricEffectId[] = ['normal', 'soft', 'fluid'];
-export const PREMIUM_EFFECTS: LyricEffectId[] = ['wave', 'pulse', 'reveal', 'editletter', 'editstar', 'smartbg'];
+export const PREMIUM_EFFECTS: LyricEffectId[] = ['wave', 'pulse', 'reveal', 'editletter', 'editstar', 'smartbg', 'smartmove'];
 /** Efeito que redesenha o ecrã inteiro (tipografia cinética) em vez de preencher a legenda do layout. */
 export const isEditLetter = (e: LyricEffectId): boolean => e === 'editletter';
 export const isEditStar = (e: LyricEffectId): boolean => e === 'editstar';
 /** Efeitos que desenham o quadro todo num canvas (Edit Letter, Edit Star) em vez de usar a legenda do layout. */
 export const isSmartBg = (e: LyricEffectId): boolean => e === 'smartbg';
-export const isStageEffect = (e: LyricEffectId): boolean => isEditLetter(e) || isEditStar(e) || isSmartBg(e);
+export const isSmartMove = (e: LyricEffectId): boolean => e === 'smartmove';
+export const isStageEffect = (e: LyricEffectId): boolean => isEditLetter(e) || isEditStar(e) || isSmartBg(e) || isSmartMove(e);
 export const ALL_EFFECTS: LyricEffectId[] = [...FREE_EFFECTS, ...PREMIUM_EFFECTS];
 export const isEffect = (v: unknown): v is LyricEffectId => typeof v === 'string' && (ALL_EFFECTS as string[]).includes(v);
 export const isPremiumEffect = (e: LyricEffectId): boolean => PREMIUM_EFFECTS.includes(e);
