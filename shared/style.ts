@@ -1,9 +1,9 @@
 // Estilo da legenda partilhado entre interface, exportação e backend (validação). Sem dependências de browser.
 import type { PlanFeatures } from './entitlements';
 
-export type LyricEffectId = 'normal' | 'soft' | 'fluid' | 'wave' | 'pulse' | 'reveal' | 'editletter' | 'editstar' | 'smartbg' | 'smartmove' | 'mediaedit';
+export type LyricEffectId = 'normal' | 'soft' | 'fluid' | 'wave' | 'pulse' | 'reveal' | 'editletter' | 'editstar' | 'smartbg' | 'smartmove' | 'mediaedit' | 'cartoon';
 export const FREE_EFFECTS: LyricEffectId[] = ['normal', 'soft', 'fluid'];
-export const PREMIUM_EFFECTS: LyricEffectId[] = ['wave', 'pulse', 'reveal', 'editletter', 'editstar', 'smartbg', 'smartmove', 'mediaedit'];
+export const PREMIUM_EFFECTS: LyricEffectId[] = ['wave', 'pulse', 'reveal', 'editletter', 'editstar', 'smartbg', 'smartmove', 'mediaedit', 'cartoon'];
 /** Efeito que redesenha o ecrã inteiro (tipografia cinética) em vez de preencher a legenda do layout. */
 export const isEditLetter = (e: LyricEffectId): boolean => e === 'editletter';
 export const isEditStar = (e: LyricEffectId): boolean => e === 'editstar';
@@ -11,7 +11,8 @@ export const isEditStar = (e: LyricEffectId): boolean => e === 'editstar';
 export const isSmartBg = (e: LyricEffectId): boolean => e === 'smartbg';
 export const isSmartMove = (e: LyricEffectId): boolean => e === 'smartmove';
 export const isMediaEdit = (e: LyricEffectId): boolean => e === 'mediaedit';
-export const isStageEffect = (e: LyricEffectId): boolean => isEditLetter(e) || isEditStar(e) || isSmartBg(e) || isSmartMove(e) || isMediaEdit(e);
+export const isCartoon = (e: LyricEffectId): boolean => e === 'cartoon';
+export const isStageEffect = (e: LyricEffectId): boolean => isEditLetter(e) || isEditStar(e) || isSmartBg(e) || isSmartMove(e) || isMediaEdit(e) || isCartoon(e);
 export const ALL_EFFECTS: LyricEffectId[] = [...FREE_EFFECTS, ...PREMIUM_EFFECTS];
 export const isEffect = (v: unknown): v is LyricEffectId => typeof v === 'string' && (ALL_EFFECTS as string[]).includes(v);
 export const isPremiumEffect = (e: LyricEffectId): boolean => PREMIUM_EFFECTS.includes(e);

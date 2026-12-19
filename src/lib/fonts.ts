@@ -26,6 +26,7 @@ export const LYRIC_FONTS: LyricFont[] = [
   { id: 'bebas', label: 'Bebas Neue', family: 'Bebas Neue', google: 'Bebas+Neue', fallback: SANS },
   { id: 'raleway', label: 'Raleway', family: 'Raleway', google: 'Raleway:wght@400', fallback: SANS },
   { id: 'nunito', label: 'Nunito', family: 'Nunito', google: 'Nunito:wght@400', fallback: SANS },
+  { id: 'patrick', label: 'Patrick Hand (manuscrita)', family: 'Patrick Hand', google: 'Patrick+Hand', fallback: '"Comic Sans MS", "Segoe Print", cursive' },
   { id: 'playfair', label: 'Playfair Display', family: 'Playfair Display', google: 'Playfair+Display:wght@400;800', fallback: SERIF },
 ];
 

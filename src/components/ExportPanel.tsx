@@ -163,8 +163,8 @@ export function ExportPanel({ p, layout, palette, ent, lyricFont, effect, typo, 
         Duração: {len}s de {total}s.
       </p>
 
-      {effect === 'editletter' || effect === 'editstar' || effect === 'smartbg' || effect === 'smartmove' || effect === 'mediaedit' ? (
-        <p className="hint">{effect === 'mediaedit' ? 'Media Edit' : effect === 'smartmove' ? 'Movimento Inteligente' : effect === 'smartbg' ? 'Fundo Inteligente' : effect === 'editstar' ? 'Edit Star' : 'Edit Letter'} exporta a composição a ecrã inteiro, sem capa nem controlos.</p>
+      {effect === 'editletter' || effect === 'editstar' || effect === 'smartbg' || effect === 'smartmove' || effect === 'mediaedit' || effect === 'cartoon' ? (
+        <p className="hint">{effect === 'cartoon' ? 'Cartoon Singing' : effect === 'mediaedit' ? 'Media Edit' : effect === 'smartmove' ? 'Movimento Inteligente' : effect === 'smartbg' ? 'Fundo Inteligente' : effect === 'editstar' ? 'Edit Star' : 'Edit Letter'} exporta a composição a ecrã inteiro, sem capa nem controlos.</p>
       ) : (
         <label className="chk">
           <input type="checkbox" checked={controls} disabled={status === 'running'} onChange={(e) => setControls(e.target.checked)} />

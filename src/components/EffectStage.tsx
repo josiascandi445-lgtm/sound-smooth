@@ -3,6 +3,7 @@ import type { Player } from '../usePlayer';
 import { TypoContext, useEffectId } from '../lib/styleContext';
 import { buildScenes, drawEditLetter } from '../lib/editLetter';
 import { buildStarScenes, drawEditStar } from '../lib/editStar';
+import { buildCartoonScenes, drawCartoon, type CartoonScene } from '../lib/cartoon';
 import { buildMediaWords, drawMediaEdit, type MediaWord } from '../lib/mediaEdit';
 import { buildMoveScenes, drawSmartMove, type MoveScene } from '../lib/smartMove';
 import { buildSmartScenes, drawSmartBg, type SmartScene } from '../lib/smartBg';
@@ -20,7 +21,7 @@ export function EffectStage({ p }: { p: Player }) {
   const typo = useContext(TypoContext);
   const t = p.current;
   const lines = useMemo(() => (t?.synced ? withWordTimings(t.lyrics, true) : []), [t?.id, t?.synced, t?.lyrics]); // eslint-disable-line react-hooks/exhaustive-deps
-  const scenes = useMemo(() => (fx === 'mediaedit' ? buildMediaWords(lines) : fx === 'smartmove' ? buildMoveScenes(lines) : fx === 'smartbg' ? buildSmartScenes(lines) : fx === 'editstar' ? buildStarScenes(lines) : buildScenes(lines)), [lines, fx]);
+  const scenes = useMemo(() => (fx === 'cartoon' ? buildCartoonScenes(lines) : fx === 'mediaedit' ? buildMediaWords(lines) : fx === 'smartmove' ? buildMoveScenes(lines) : fx === 'smartbg' ? buildSmartScenes(lines) : fx === 'editstar' ? buildStarScenes(lines) : buildScenes(lines)), [lines, fx]);
   const coverUrl = t?.cover ?? null;
   const coverImg = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
@@ -54,7 +55,10 @@ export function EffectStage({ p }: { p: Player }) {
       lastKey = key;
       const font = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font').trim() || 'Anton, system-ui, sans-serif';
       const o = { font, typo: L.typo, title: L.title, artist: L.artist };
-      if (L.fx === 'mediaedit') drawMediaEdit(ctx, w, h, now, L.scenes as MediaWord[], { ...o, cover: coverImg.current });
+      if (L.fx === 'cartoon') {
+        const en = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--energy')) || 0;
+        drawCartoon(ctx, w, h, now, L.scenes as CartoonScene[], { ...o, energy: en });
+      } else if (L.fx === 'mediaedit') drawMediaEdit(ctx, w, h, now, L.scenes as MediaWord[], { ...o, cover: coverImg.current });
       else if (L.fx === 'smartmove') drawSmartMove(ctx, w, h, now, L.scenes as MoveScene[], o);
       else if (L.fx === 'smartbg') drawSmartBg(ctx, w, h, now, L.scenes as SmartScene[], o);
       else if (L.fx === 'editstar') drawEditStar(ctx, w, h, now, L.scenes as StarScene[], o);
@@ -67,5 +71,5 @@ export function EffectStage({ p }: { p: Player }) {
     return () => { alive = false; cancelAnimationFrame(raf); };
   }, [p.audio]);
 
-  return <canvas ref={ref} className="el-stage" aria-label={fx === 'mediaedit' ? 'Media Edit' : fx === 'smartmove' ? 'Movimento Inteligente' : fx === 'smartbg' ? 'Fundo Inteligente' : fx === 'editstar' ? 'Edit Star' : 'Edit Letter'} role="img" />;
+  return <canvas ref={ref} className="el-stage" aria-label={fx === 'cartoon' ? 'Cartoon Singing' : fx === 'mediaedit' ? 'Media Edit' : fx === 'smartmove' ? 'Movimento Inteligente' : fx === 'smartbg' ? 'Fundo Inteligente' : fx === 'editstar' ? 'Edit Star' : 'Edit Letter'} role="img" />;
 }

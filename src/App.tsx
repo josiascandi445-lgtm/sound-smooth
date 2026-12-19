@@ -70,6 +70,7 @@ export default function App() {
     // o Edit Star foi pensado para serifa a negrito: sugere Playfair se ainda está a fonte padrão (continua a poder mudar)
     if (e === 'editstar' && fontId === 'anton') chooseFont('playfair');
     if ((e === 'smartbg' || e === 'smartmove' || e === 'mediaedit') && fontId === 'anton') chooseFont('montserrat');
+    if (e === 'cartoon' && fontId === 'anton') chooseFont('patrick');
   };
   const fileRef = useRef<HTMLInputElement>(null);
 
