@@ -15,6 +15,7 @@ export const PREMIUM_LYRIC_EFFECTS: { id: LyricEffect; label: string; hint: stri
   { id: 'reveal', label: 'Revelar', hint: 'As palavras sobem para o lugar e acendem' },
   { id: 'editletter', label: 'Edit Letter', hint: 'Tipografia cinética a ecrã inteiro: palavras gigantes e letras que se editam ao ritmo da música' },
   { id: 'editstar', label: 'Edit Star', hint: 'Frases que se empilham em onda sobre um painel que nasce de uma estrela' },
+  { id: 'mediaedit', label: 'Media Edit', hint: 'A letra aparece palavra a palavra como comentário num cartão sobre a capa desfocada' },
   { id: 'smartmove', label: 'Movimento Inteligente', hint: 'Palavras que voam, rodam e assentam sobre cenários que mudam por secções' },
   { id: 'smartbg', label: 'Fundo Inteligente', hint: 'O fundo alterna entre preto e papel claro nos momentos de destaque da letra' },
 ];

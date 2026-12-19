@@ -121,7 +121,7 @@ Todas dependem de permissões do backend (`shared/entitlements.ts`): `typography
 | Funcionalidade | O que existe | Onde |
 |---|---|---|
 | Tipografia avançada | tamanho 70–140 %, espaçamento −0,02…0,12 em, altura da linha 100–180 %, maiúsculas | `shared/style.ts` (`Typo`), CSS `--ty-*`, `renderer.ts` |
-| Efeitos exclusivos | Onda, Pulso, Revelar, Edit Letter, Edit Star, Fundo Inteligente e Movimento Inteligente (além de Normal/Soft/Fluid) | `wordFx()` em `shared/style.ts`, usada pelo CSS (variáveis por palavra) e pelo canvas |
+| Efeitos exclusivos | Onda, Pulso, Revelar, Edit Letter, Edit Star, Fundo Inteligente, Movimento Inteligente e Media Edit (além de Normal/Soft/Fluid) | `wordFx()` em `shared/style.ts`, usada pelo CSS (variáveis por palavra) e pelo canvas |
 | Layouts premium | 03 vertical 9:16 (720×1280 / 1080×1920) e 04 "Palco" 16:9 | `Layouts.tsx`, `styles.css`, `renderer.ts`, `format.ts` |
 | Presets | 4 incluídos + até 12 próprios (nome ≤ 30), guardados no browser e na conta | `Panels.tsx` (`PresetsPanel`), `shared/style.ts` |
 

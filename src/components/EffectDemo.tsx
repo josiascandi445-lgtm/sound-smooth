@@ -5,11 +5,15 @@ import { IconClose } from './Icons';
  * Demonstração do Edit Letter para o plano FREE: vídeo curto local (gerado pelo próprio motor do Sound Smooth com uma letra de exemplo),
  * sem serviços externos. Só carrega quando o painel abre. "Criar no Studio" segue para o fluxo VIP já existente.
  */
-export type DemoFx = 'editletter' | 'editstar' | 'smartbg' | 'smartmove';
+export type DemoFx = 'editletter' | 'editstar' | 'smartbg' | 'smartmove' | 'mediaedit';
 const DEMOS: Record<DemoFx, { name: string; file: string; portrait: boolean; text: string }> = {
   editletter: {
     name: 'Edit Letter', file: 'edit-letter', portrait: false,
     text: 'Palavras gigantes que entram no instante em que são cantadas, linhas escritas letra a letra e fundos que alternam ao ritmo da música. Exemplo com uma letra de demonstração.',
+  },
+  mediaedit: {
+    name: 'Media Edit', file: 'media-edit', portrait: true,
+    text: 'A letra aparece palavra a palavra como um comentário num cartão claro, por cima da capa desfocada, com um pequeno pulo a cada palavra. Exemplo com uma letra de demonstração.',
   },
   smartmove: {
     name: 'Movimento Inteligente', file: 'smart-move', portrait: true,

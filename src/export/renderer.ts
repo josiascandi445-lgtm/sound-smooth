@@ -7,7 +7,8 @@ import { buildScenes, drawEditLetter } from '../lib/editLetter';
 import { buildStarScenes, drawEditStar } from '../lib/editStar';
 import { buildSmartScenes, drawSmartBg } from '../lib/smartBg';
 import { buildMoveScenes, drawSmartMove } from '../lib/smartMove';
-import { DEFAULT_TYPO, isEditLetter, isEditStar, isSmartBg, isSmartMove, isPremiumEffect, wordFx, type LayoutId, type LyricEffectId, type Typo } from '../../shared/style';
+import { buildMediaWords, drawMediaEdit } from '../lib/mediaEdit';
+import { DEFAULT_TYPO, isEditLetter, isEditStar, isSmartBg, isSmartMove, isMediaEdit, isPremiumEffect, wordFx, type LayoutId, type LyricEffectId, type Typo } from '../../shared/style';
 
 export interface SceneInput {
   layout: LayoutId;
@@ -173,10 +174,11 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
   const bv: 1 | 2 = v === 1 ? 1 : 2; // fundo: 01 usa a variante vermelha; os restantes a escura
   const typo = input.typo ?? DEFAULT_TYPO;
   const lh = typo.lineHeight / 100;
-  const prem = isPremiumEffect(input.effect) && !isEditLetter(input.effect) && !isEditStar(input.effect) && !isSmartBg(input.effect) && !isSmartMove(input.effect);
+  const prem = isPremiumEffect(input.effect) && !isEditLetter(input.effect) && !isEditStar(input.effect) && !isSmartBg(input.effect) && !isSmartMove(input.effect) && !isMediaEdit(input.effect);
   // Edit Letter redesenha o ecrã inteiro (sem capa, cabeçalho nem controlos), exatamente como a pré-visualização
   const elScenes = isEditLetter(input.effect) ? buildScenes(input.lyrics) : null;
   const starScenes = isEditStar(input.effect) ? buildStarScenes(input.lyrics) : null;
+  const mediaWords = isMediaEdit(input.effect) ? buildMediaWords(input.lyrics) : null;
   const moveScenes = isSmartMove(input.effect) ? buildMoveScenes(input.lyrics) : null;
   const smartScenes = isSmartBg(input.effect) ? buildSmartScenes(input.lyrics) : null;
   const layer = document.createElement('canvas');
@@ -543,6 +545,10 @@ export function createScene(canvas: HTMLCanvasElement, input: SceneInput): Scene
   return {
     draw(t: number, energy: number) {
       ctx.clearRect(0, 0, W, H);
+      if (mediaWords) {
+        drawMediaEdit(ctx, W, H, t + input.offset, mediaWords, { font: input.lyricFont, typo, title: input.title, artist: input.artist, cover: input.cover });
+        return;
+      }
       if (moveScenes) {
         drawSmartMove(ctx, W, H, t + input.offset, moveScenes, { font: input.lyricFont, typo, title: input.title, artist: input.artist });
         return;
